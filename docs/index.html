@@ -66,16 +66,19 @@ nav a:hover { opacity: 1; }
 /* ---------- dark sections ---------- */
 .dark { background: var(--night); color: #f2f0ec; }
 .dark .eyebrow { color: var(--mist); }
-#looks, #hdr { height: 100vh; position: relative; overflow: hidden; }
+#looks, #hdr, #retouch { height: 100vh; position: relative; overflow: hidden; }
 .stagecol { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 48px; align-items: center; max-width: 1240px; margin: 0 auto; padding: 0 28px; }
 .frame { position: relative; aspect-ratio: 3/2; border-radius: 6px; overflow: hidden; background: #000; }
 .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#looks h2, #hdr h2 { font-size: clamp(32px, 3.8vw, 52px); line-height: 1.04; margin: 14px 0 18px; }
-#looks p, #hdr p { color: var(--mist); max-width: 380px; }
+#looks h2, #hdr h2, #retouch h2 { font-size: clamp(32px, 3.8vw, 52px); line-height: 1.04; margin: 14px 0 18px; }
+#looks p, #hdr p, #retouch p { color: var(--mist); max-width: 380px; }
 #lookList { list-style: none; padding: 0; margin: 26px 0 0; font: 15px/1 var(--sans); }
 #lookList li { padding: 10px 0; border-top: 1px solid #2a2a2d; color: #5f5e5b; display: flex; justify-content: space-between; transition: color .2s; }
 #lookList li small { font: 11px var(--mono); color: inherit; opacity: .8; }
-#lookList li.on { color: #fff; }
+#lookList li.on, #rtList li.on { color: #fff; }
+#rtList { list-style: none; padding: 0; margin: 26px 0 0; font: 15px/1 var(--sans); }
+#rtList li { padding: 10px 0; border-top: 1px solid #2a2a2d; color: #5f5e5b; display: flex; justify-content: space-between; transition: color .2s; }
+#rtList li small { font: 11px var(--mono); color: inherit; opacity: .8; }
 #hdrMeter { font: 13px var(--mono); color: var(--mist); margin-top: 20px; }
 #hdrMeter b { color: var(--gold); font-weight: 500; font-size: 28px; display: block; margin-bottom: 4px; font-family: var(--serif); }
 
@@ -233,6 +236,23 @@ footer .sp { flex: 1; }
   </div>
 </section>
 
+<section id="retouch" class="dark">
+  <div class="stagecol">
+    <div class="frame" id="rtFrame"><canvas id="rtA" width="960" height="640"></canvas><canvas id="rtB" width="960" height="640"></canvas><canvas id="rtC" width="960" height="640" style="filter:blur(7px);transform:scale(1.04)"></canvas><canvas id="rtS" width="960" height="640"></canvas><canvas id="rtM" width="960" height="640"></canvas></div>
+    <div>
+      <div class="eyebrow">04 · Retouch</div>
+      <h2>Tap it. Change just that.</h2>
+      <p>Masks find the subject, the sky, people or anything you tap, down to the hair. The Magic Eraser takes out the stranger in the back. Lens Blur softens the background by real depth. All on your Mac.</p>
+      <ul id="rtList">
+        <li data-i="0">Photo <small>as shot</small></li>
+        <li data-i="1">Mask the subject <small>M</small></li>
+        <li data-i="2">Erase the stranger <small>E</small></li>
+        <li data-i="3">Blur the background <small>Lens Blur</small></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <section id="try">
   <div class="wrap">
     <div class="eyebrow">Hands on</div>
@@ -295,6 +315,10 @@ footer .sp { flex: 1; }
     <div class="eyebrow">The rest of it</div>
     <h2 style="margin-top:14px">Small things that save an evening.</h2>
     <div class="cols">
+      <div class="item"><h3>Masks that follow hair</h3><p>Subject, background, people, sky, or tap any object. Or paint, draw a gradient, or pick a colour or brightness range. Each mask has its own exposure, colour and detail sliders.</p></div>
+      <div class="item"><h3>Magic Eraser</h3><p>Tap a person or thing, or paint over it, and it's gone. Find Distractions points out what pulls the eye. Uses LaMa if you download it, or a built-in fill.</p></div>
+      <div class="item"><h3>Lens Blur and level</h3><p>Background blur from an on-device depth map, with the subject kept sharp. One click straightens a tilted horizon.</p></div>
+      <div class="item"><h3>Easy to find your way</h3><p>Big labelled tools down the right: Pick, Edit, Masks, Erase, History, Info. Keep and Reject sit under the photo. Every step can be undone.</p></div>
       <div class="item"><h3>Ratings you can read</h3><p>Every frame gets one to five stars, with the reasons shown: sharpness, faces, eyes, exposure and blown highlights. Your own rating always wins.</p></div>
       <div class="item"><h3>RAW editing</h3><p>Exposure, tone, colour, noise, crop and straighten. Copy edits from one frame and paste them onto twenty. Save versions and switch between them.</p></div>
       <div class="item"><h3>Search what's in the picture</h3><p>Search for people, places, file names, or things like “beach”, “dog” or “cake”. Labels come from on-device Vision.</p></div>
@@ -308,7 +332,7 @@ footer .sp { flex: 1; }
     <div class="keys">
       <div>Keep<kbd>P</kbd></div><div>Reject<kbd>X</kbd></div><div>Clear<kbd>U</kbd></div><div>Rate<kbd>1–5</kbd></div>
       <div>Best in stack<kbd>B</kbd></div><div>First Cull<kbd>⇧⌘K</kbd></div><div>Before / after<kbd>Y</kbd></div><div>Zoom<kbd>Z</kbd></div>
-      <div>Crop<kbd>C</kbd></div><div>RAW / JPEG<kbd>R</kbd></div><div>Copy edits<kbd>⌥⌘C</kbd></div><div>Paste edits<kbd>⌥⌘V</kbd></div>
+      <div>Masks<kbd>M</kbd></div><div>Magic Eraser<kbd>E</kbd></div><div>Crop<kbd>C</kbd></div><div>RAW / JPEG<kbd>R</kbd></div><div>Copy edits<kbd>⌥⌘C</kbd></div><div>Paste edits<kbd>⌥⌘V</kbd></div>
     </div>
   </div>
 </section>
@@ -514,6 +538,26 @@ function hdrPaint(c, hdr, hi) {
 }
 hdrPaint($("#hdrA"), false, .8); hdrPaint($("#hdrB"), true, .8);
 
+/* ================= retouch scroll scene ================= */
+function rtFigure(x, cx, cy, k, col) {
+  x.fillStyle = col;
+  x.beginPath(); x.arc(cx * k, (cy - 92) * k, 15 * k, 0, 7); x.fill();
+  x.beginPath(); x.ellipse(cx * k, (cy - 40) * k, 22 * k, 40 * k, 0, 0, 7); x.fill();
+  x.fillRect((cx - 13) * k, (cy - 10) * k, 10 * k, 46 * k); x.fillRect((cx + 3) * k, (cy - 10) * k, 10 * k, 46 * k);
+}
+function rtPaint(c, o = {}) {
+  const x = c.getContext("2d"), w = c.width, h = c.height, u = w / 960;
+  if (o.mask) { rtFigure(x, 400, 600, u, "rgba(235,70,70,.6)"); return; }
+  if (o.subject) { rtFigure(x, 400, 600, u, "#1b1a1f"); return; }
+  landscape(x, w, h, { hi: .7 });
+  if (o.stranger) { x.save(); x.translate(660 * u, 510 * u); x.scale(.55, .55); rtFigure(x, 0, 0, u, "#2b2a30"); x.restore(); }
+  if (!o.blur) rtFigure(x, 400, 600, u, "#1b1a1f");
+}
+const rtM = $("#rtM"), rtB = $("#rtB"), rtC = $("#rtC");
+rtPaint($("#rtA"), { stranger: true }); rtPaint(rtM, { mask: true }); rtPaint(rtB); rtPaint(rtC, { blur: true }); rtPaint($("#rtS"), { subject: true });
+function setRt(i) { $$("#rtList li").forEach(li => li.classList.toggle("on", +li.dataset.i === i)); }
+setRt(0);
+
 /* ================= scroll choreography ================= */
 const motionOK = window.gsap && window.ScrollTrigger && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (motionOK) {
@@ -569,11 +613,22 @@ if (motionOK) {
     .from("#hdrFrame", { scale: .92, duration: .3 }, 0)
     .to("#hdrB", { opacity: 1, duration: .55, ease: "none" }, .25);
 
+  gsap.set(["#rtM", "#rtB", "#rtC", "#rtS"], { opacity: 0 });
+  gsap.timeline({ onUpdate() { setRt(Math.min(3, Math.floor(this.progress() * 4))); },
+    scrollTrigger: { trigger: "#retouch", start: "top top", end: "+=200%", scrub: .5, pin: true } })
+    .from("#rtFrame", { scale: .92, duration: .2 }, 0)
+    .to("#rtM", { opacity: 1, duration: .15 }, .25)
+    .to("#rtB", { opacity: 1, duration: .15 }, .5)
+    .to("#rtM", { opacity: 0, duration: .1 }, .6)
+    .to(["#rtC", "#rtS"], { opacity: 1, duration: .15 }, .75)
+    .to({}, { duration: .1 }, .9);
+
   // Gentle parallax on headings and details.
   $$("#try h2, #details h2, #install h2").forEach(h => gsap.from(h, { y: 70, opacity: 0, scrollTrigger: { trigger: h, start: "top 95%", end: "top 55%", scrub: true } }));
   $$(".item").forEach((it, k) => gsap.from(it, { y: 40 + (k % 3) * 25, opacity: 0, scrollTrigger: { trigger: it, start: "top 98%", end: "top 70%", scrub: true } }));
   gsap.from(".window", { y: 120, rotateX: 8, transformPerspective: 1200, scrollTrigger: { trigger: ".window", start: "top bottom", end: "top 40%", scrub: true } });
 } else {
+  rtM.style.opacity = 0; setRt(3);
   // No scroll library (or reduced motion): show everything in its finished state.
   heroFrames.forEach((f, i) => { f.style.transform = `translate(${(i - 2.5) * 160}px, -60px) scale(.55)`; f.querySelector(".tag").style.opacity = 1; if (i) f.style.opacity = .35; });
   tiles.forEach(t => t.el.style.transform = `translate(${(t.g - 1.5) * 220 + t.i * 4}px, ${30 - t.i * 5}px)`);

@@ -30,6 +30,10 @@ Built with SwiftUI, Vision and Core Image's RAW 9 decoder. No third-party depend
   (⇧⌘K): keep the best of each stack and reject weaker, blurry and closed-eye shots, reviewed before anything is marked.
 - **Develop:** exposure, tone, curves, colour, noise reduction, crop and straighten, Apple's auto-enhance, before/after,
   histogram / RGB waveform / vectorscope, **HDR** viewing on XDR / HDR screens, and saved **versions** of a photo's edits.
+- **Retouch:** **masks** (subject, background, people, sky, tap any object, brush, gradients, colour and brightness
+  ranges) each with their own sliders, one-tap presets, **Magic Eraser** with Find Distractions, depth-based **Lens Blur**
+  and auto straighten. Uses Apple Vision on device; optional SAM 2.1, LaMa and Depth Anything models download on demand
+  (Settings ▸ AI) and are checked against pinned SHA-256 hashes.
 - **Looks:** Sony Creative Looks learned from Sony's own renders, Fujifilm simulations, importable recipes, Picture
   Profiles, Apple photo filters; grouped, searchable, favourites, and a default look per camera.
 - **Export:** this photo, selected groups or all keepers; full size, web or Instagram; JPEG / HEIC with an HDR gain map;
