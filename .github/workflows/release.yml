@@ -4,6 +4,8 @@ name: Release
 on:
   push:
     branches: [main]
+    # Website and docs changes don't need a new app release.
+    paths-ignore: ['docs/**', '**.md', 'Icon/make-icon.swift', 'scripts/install.sh']
   workflow_dispatch:
 
 permissions:

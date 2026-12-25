@@ -16,6 +16,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Apixa "$APP/Contents/MacOS/Apixa"
 cp Info.plist "$APP/Contents/Info.plist"
 cp .build/ApixaKernels.metallib "$APP/Contents/Resources/"
+# App icon: Icon/icon-1024.png (drawn by Icon/make-icon.swift) -> Apixa.icns.
+ICONSET=.build/Apixa.iconset
+rm -rf "$ICONSET"; mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+    sips -z $s $s Icon/icon-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s * 2)) $((s * 2)) Icon/icon-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Apixa.icns"
 # Signing. Releases are signed with Apixa's self-signed certificate so macOS keeps the app's
 # permissions across updates and the updater can check a download came from the same signer.
 #   SIGN_P12 + SIGN_P12_PASSWORD  the .p12 certificate (what CI uses); imported into a temporary keychain.

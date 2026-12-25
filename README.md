@@ -1,4 +1,24 @@
+<p align="center"><img src="docs/media/icon.png" width="128" alt="Apixa icon"></p>
+
 # Apixa
+
+**Cull and develop a card full of photos on your Mac. Bursts stack themselves, every shot gets rated, and First Cull rejects the blurry and closed-eye ones for you.**
+
+[Website & live demo](https://ankitsny.github.io/apixa/) · [Download](https://github.com/ankitsny/apixa/releases/latest) · macOS 27 or later, Apple silicon
+
+## Install
+
+**One line** (installs or updates in `/Applications`; an older copy goes to the Trash):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ankitsny/apixa/main/scripts/install.sh | sh
+```
+
+Or download `Apixa-<version>.zip` from the [latest release](https://github.com/ankitsny/apixa/releases/latest), move
+`Apixa.app` to Applications, and the first time right-click ▸ Open (the app is signed but not notarized). After that,
+**Apixa ▸ Check for Updates…** keeps it current.
+
+## About
 
 A native macOS app for culling and developing a card full of photos. It stacks bursts and near-duplicates,
 rates every shot, lets you keep or reject quickly, edits RAW and JPEG non-destructively, applies Sony

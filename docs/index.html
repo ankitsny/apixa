@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apixa — cull and develop a card full of photos on your Mac</title>
+<meta name="description" content="Apixa is a native macOS app that stacks bursts, rates every shot, culls in seconds and develops RAW with Creative Looks and HDR. Everything stays on your Mac.">
+<link rel="icon" href="media/favicon.png">
+<style>
+:root {
+  --bg: #0d0e1c; --bg2: #15162b; --panel: #1c1d36; --line: #2c2d4e; --text: #ecebf5; --dim: #a3a2bf;
+  --accent: #f2865a; --accent2: #8b6cf0; --keep: #3fcf8e; --reject: #ff5c6c; --gold: #ffc65c;
+  --radius: 16px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+nav { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px); background: rgba(13,14,28,.72); border-bottom: 1px solid rgba(255,255,255,.06); }
+nav .wrap { display: flex; align-items: center; gap: 22px; height: 58px; }
+nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+nav .brand img { width: 28px; height: 28px; }
+nav .links { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
+nav .links a { color: var(--dim); }
+nav .links a:hover { color: var(--text); text-decoration: none; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 999px; font-weight: 600; border: 1px solid transparent; cursor: pointer; font-size: 15px; transition: transform .15s, box-shadow .15s; }
+.btn:hover { text-decoration: none; transform: translateY(-1px); }
+.btn.primary { background: linear-gradient(135deg, var(--accent), #e9607a); color: #fff; box-shadow: 0 8px 26px rgba(242,134,90,.35); }
+.btn.ghost { border-color: var(--line); color: var(--text); background: rgba(255,255,255,.03); }
+.btn.small { padding: 6px 14px; font-size: 13px; }
+
+header.hero { position: relative; overflow: hidden; padding: 86px 0 40px; text-align: center; }
+header.hero::before { content: ""; position: absolute; inset: -40% -10% auto; height: 760px; background: radial-gradient(closest-side, rgba(139,108,240,.35), transparent), radial-gradient(closest-side at 70% 40%, rgba(242,134,90,.28), transparent); filter: blur(10px); z-index: -1; }
+.hero img.icon { width: 132px; height: 132px; filter: drop-shadow(0 18px 40px rgba(0,0,0,.5)); animation: float 6s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-8px); } }
+.hero h1 { font-size: clamp(36px, 6vw, 62px); line-height: 1.05; margin: 22px 0 14px; letter-spacing: -.02em; }
+.hero h1 span { background: linear-gradient(90deg, var(--gold), var(--accent), #e9607a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p.lead { font-size: 20px; color: var(--dim); max-width: 700px; margin: 0 auto 28px; }
+.hero .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.hero .meta { margin-top: 14px; font-size: 13px; color: var(--dim); }
+
+section { padding: 70px 0; }
+section h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 10px; letter-spacing: -.01em; }
+section p.sub { color: var(--dim); margin: 0 0 34px; max-width: 720px; font-size: 18px; }
+
+/* Mock app window */
+.window { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03) inset; overflow: hidden; }
+.titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #191a31; border-bottom: 1px solid var(--line); }
+.dot { width: 12px; height: 12px; border-radius: 50%; }
+.titlebar .tabs { margin: 0 auto; display: flex; background: #11122a; border-radius: 9px; padding: 3px; gap: 2px; }
+.titlebar .tabs button { all: unset; cursor: pointer; padding: 5px 16px; font-size: 13px; border-radius: 7px; color: var(--dim); }
+.titlebar .tabs button.on { background: #2c2d52; color: var(--text); }
+.titlebar .hint { font-size: 12px; color: var(--dim); width: 120px; text-align: right; white-space: nowrap; }
+.pane { display: none; }
+.pane.on { display: grid; }
+
+/* Cull pane */
+#cull { grid-template-columns: 1fr 280px; min-height: 520px; }
+.stage { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.preview { position: relative; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 3/2; }
+.preview canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+#cull .preview, #looks .preview { aspect-ratio: 16/9; }
+.badge { position: absolute; top: 12px; left: 12px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); }
+.badge.keep { color: var(--keep); } .badge.reject { color: var(--reject); }
+.strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.thumb { position: relative; border-radius: 8px; overflow: hidden; cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s, opacity .2s; }
+.thumb canvas { width: 100%; display: block; aspect-ratio: 3/2; }
+.thumb.sel { outline-color: var(--accent); }
+.thumb.reject { opacity: .42; }
+.thumb .mk { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.thumb.keep .mk { background: var(--keep); color: #062; }
+.thumb.reject .mk { background: var(--reject); color: #400; }
+.thumb .st { position: absolute; bottom: 3px; left: 5px; font-size: 10px; color: var(--gold); text-shadow: 0 1px 2px #000; }
+.thumb .why { position: absolute; bottom: 3px; right: 5px; font-size: 10px; color: #fff; background: rgba(255,92,108,.85); padding: 0 5px; border-radius: 4px; }
+.side { border-left: 1px solid var(--line); background: #17182f; padding: 18px; display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+.side h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.stars { font-size: 22px; letter-spacing: 2px; color: #4a4a6d; cursor: pointer; user-select: none; }
+.stars b { color: var(--gold); font-weight: normal; }
+.meter { display: grid; grid-template-columns: 82px 1fr 34px; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+.meter i { height: 6px; border-radius: 3px; background: #2b2c4c; position: relative; overflow: hidden; }
+.meter i::after { content: ""; position: absolute; inset: 0; width: var(--v); background: linear-gradient(90deg, var(--accent2), var(--accent)); border-radius: 3px; transition: width .3s; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid #45466e; border-bottom-width: 2px; border-radius: 5px; font: 12px ui-monospace, Menlo, monospace; text-align: center; color: var(--text); background: #222342; }
+.log { font-size: 12px; color: var(--dim); min-height: 36px; }
+
+/* Looks pane */
+#looks { grid-template-columns: 1fr 300px; min-height: 520px; }
+.split { position: relative; cursor: ew-resize; user-select: none; touch-action: none; }
+.split canvas { position: absolute; inset: 0; }
+.split .after { clip-path: inset(0 0 0 var(--x, 50%)); }
+.split .handle { position: absolute; top: 0; bottom: 0; left: var(--x, 50%); width: 2px; background: #fff; box-shadow: 0 0 10px rgba(0,0,0,.6); }
+.split .handle::after { content: "⇆"; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #222; display: grid; place-items: center; font-size: 16px; }
+.split .lbl { position: absolute; bottom: 10px; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.55); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 999px; background: #24254a; font-size: 13px; color: var(--dim); border: 1px solid transparent; }
+.chip:hover { color: var(--text); }
+.chip.on { background: rgba(242,134,90,.16); border-color: var(--accent); color: var(--text); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tile { cursor: pointer; border-radius: 6px; overflow: hidden; position: relative; outline: 2px solid transparent; outline-offset: 1px; }
+.tile canvas { width: 100%; display: block; aspect-ratio: 3/2; }
+.tile span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 10px; padding: 2px 4px; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+.tile.on { outline-color: var(--accent); }
+.slider { display: grid; grid-template-columns: 82px 1fr 34px; gap: 8px; align-items: center; font-size: 13px; color: var(--dim); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+
+/* HDR pane */
+#hdr { grid-template-columns: 1fr 1fr; gap: 14px; padding: 18px; min-height: 520px; align-content: start; }
+#hdr .col { display: flex; flex-direction: column; gap: 10px; }
+#hdr .cap { font-size: 13px; color: var(--dim); }
+#hdr .bar { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--dim); }
+
+/* Features */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.card { background: linear-gradient(180deg, var(--panel), #18192f); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; transition: transform .2s, border-color .2s; }
+.card:hover { transform: translateY(-3px); border-color: #3e3f6e; }
+.card .ic { font-size: 26px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: rgba(139,108,240,.16); margin-bottom: 12px; }
+.card h3 { margin: 0 0 6px; font-size: 18px; }
+.card p { margin: 0; color: var(--dim); font-size: 15px; }
+
+/* Shortcuts */
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.key { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; transition: background .15s, border-color .15s; }
+.key.hit { background: rgba(242,134,90,.18); border-color: var(--accent); }
+.key .kbd { font-size: 13px; padding: 3px 8px; }
+
+/* Install */
+.install { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+pre { margin: 0; background: #0a0b17; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-x: auto; font: 13.5px/1.6 ui-monospace, Menlo, monospace; color: #dcdcf5; position: relative; }
+pre button { position: absolute; top: 10px; right: 10px; }
+ol { padding-left: 20px; color: var(--dim); } ol li { margin: 6px 0; } ol b { color: var(--text); }
+.faq details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+.faq summary { cursor: pointer; font-weight: 600; font-size: 17px; }
+.faq details p { color: var(--dim); margin: 10px 0 0; }
+footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px; }
+footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+footer img { width: 22px; height: 22px; vertical-align: middle; }
+
+@media (max-width: 860px) {
+  #cull, #looks, #hdr, .install { grid-template-columns: 1fr; }
+  .side { border-left: 0; border-top: 1px solid var(--line); }
+  nav .links a.opt { display: none; }
+  .titlebar .hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="media/icon.png" alt="">Apixa</a>
+    <div class="links">
+      <a href="#demo">Try it</a>
+      <a class="opt" href="#features">Features</a>
+      <a class="opt" href="#shortcuts">Shortcuts</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/ankitsny/apixa">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <img class="icon" src="media/icon.png" alt="Apixa app icon">
+    <h1>A card full of photos.<br><span>Culled in minutes.</span></h1>
+    <p class="lead">Apixa stacks bursts and near-duplicates, rates every shot, rejects the blurry and closed-eye ones for you, then develops your RAWs with Creative Looks and real HDR. Native, fast, and entirely on your Mac.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/ankitsny/apixa/releases/latest">⬇ Download for macOS</a>
+      <a class="btn ghost" href="#demo">▶ Try the demo</a>
+    </div>
+    <div class="meta">Free · macOS 27 or later · Apple silicon · Updates itself</div>
+  </div>
+</header>
+
+<section id="demo">
+  <div class="wrap">
+    <h2>Try it right here</h2>
+    <p class="sub">This is a small working copy of Apixa's screens. Cull a burst with the keyboard, try a look, and compare SDR with HDR. The pictures are drawn in your browser.</p>
+
+    <div class="window" id="win">
+      <div class="titlebar">
+        <span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
+        <div class="tabs" role="tablist">
+          <button class="on" data-pane="cull">Cull</button>
+          <button data-pane="looks">Creative Looks</button>
+          <button data-pane="hdr">HDR</button>
+        </div>
+        <span class="hint" id="winhint">click to use keys</span>
+      </div>
+
+      <!-- CULL -->
+      <div class="pane on" id="cull">
+        <div class="stage">
+          <div class="preview"><canvas id="big" width="960" height="640"></canvas><span class="badge" id="bigBadge" hidden></span></div>
+          <div class="strip" id="strip"></div>
+        </div>
+        <aside class="side">
+          <div>
+            <h4>Rating</h4>
+            <div class="stars" id="stars"></div>
+            <div class="log" id="ratingNote"></div>
+          </div>
+          <div>
+            <h4>Why this rating</h4>
+            <div class="meter">Sharpness<i id="mSharp"></i><span id="vSharp"></span></div>
+            <div class="meter">Eyes open<i id="mEyes"></i><span id="vEyes"></span></div>
+            <div class="meter">Exposure<i id="mExp"></i><span id="vExp"></span></div>
+          </div>
+          <div class="row">
+            <button class="btn small ghost" data-act="keep"><span class="kbd">P</span> Keep</button>
+            <button class="btn small ghost" data-act="reject"><span class="kbd">X</span> Reject</button>
+            <button class="btn small ghost" data-act="clear"><span class="kbd">U</span> Clear</button>
+          </div>
+          <button class="btn primary" id="firstCull">✨ First Cull <span class="kbd" style="background:transparent;border-color:rgba(255,255,255,.5)">⇧⌘K</span></button>
+          <button class="btn small ghost" id="undo">↶ Undo <span class="kbd">⌘Z</span></button>
+          <div class="log" id="log">One stack of six burst shots. Use the arrow keys to move between them.</div>
+        </aside>
+      </div>
+
+      <!-- LOOKS -->
+      <div class="pane" id="looks">
+        <div class="stage">
+          <div class="preview split" id="split">
+            <canvas id="before" width="960" height="640"></canvas>
+            <canvas id="after" class="after" width="960" height="640"></canvas>
+            <div class="handle"></div>
+            <span class="lbl" style="left:10px">Original</span>
+            <span class="lbl" style="right:10px" id="afterLbl">Standard</span>
+          </div>
+          <div class="log">Drag across the picture to compare. In Apixa this works on the RAW itself, and <span class="kbd">Y</span> cycles before and after.</div>
+        </div>
+        <aside class="side">
+          <div class="chips" id="groups"></div>
+          <div class="tiles" id="tiles"></div>
+          <div>
+            <h4>Adjust</h4>
+            <div class="slider">Exposure<input type="range" id="sExp" min="-100" max="100" value="0"><span id="vsExp">0</span></div>
+            <div class="slider">Contrast<input type="range" id="sCon" min="-100" max="100" value="0"><span id="vsCon">0</span></div>
+            <div class="slider">Warmth<input type="range" id="sWarm" min="-100" max="100" value="0"><span id="vsWarm">0</span></div>
+          </div>
+          <div class="log">Colour previews in this demo are approximate. Apixa's looks are measured against the camera's own JPEGs.</div>
+        </aside>
+      </div>
+
+      <!-- HDR -->
+      <div class="pane" id="hdr">
+        <div class="col"><div class="preview"><canvas id="sdr" width="720" height="480"></canvas><span class="badge">SDR</span></div><div class="cap">Standard range: the sky and sun clip to flat white.</div></div>
+        <div class="col"><div class="preview"><canvas id="hdrc" width="720" height="480"></canvas><span class="badge" style="color:var(--gold)">HDR</span></div><div class="cap">HDR: Apixa keeps about a stop above white from the RAW and shows it on an XDR or HDR display.</div></div>
+        <div class="bar">
+          <label>Highlights in the scene <input type="range" id="hdrAmt" min="0" max="100" value="70" style="width:220px;vertical-align:middle"></label>
+          <span>Exports as JPEG or HEIC with an <b style="color:var(--text)">ISO gain map</b>, so HDR screens show the highlights and other screens get a clean SDR picture.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Everything a shoot needs, nothing it doesn't</h2>
+    <p class="sub">Point it at a folder or an SD card. Apixa analyses each shot once, caches the result, and works on your originals without changing them.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">🗂️</div><h3>Automatic stacks</h3><p>Bursts and near-duplicates group by time and similarity. Change the strictness and they regroup instantly, with no re-analysis.</p></div>
+      <div class="card"><div class="ic">⭐</div><h3>Ratings that explain themselves</h3><p>Every shot gets 1–5★ from sharpness, faces, eyes, exposure and blown highlights, and you can see the full breakdown.</p></div>
+      <div class="card"><div class="ic">✨</div><h3>First Cull</h3><p>Keeps the best of each stack and rejects the weaker, blurry and closed-eye shots. Shots you've already marked stay as they are, and one undo reverts it all.</p></div>
+      <div class="card"><div class="ic">🎞️</div><h3>RAW development</h3><p>Core Image RAW 9: exposure, tone, colour, noise, crop and straighten, and copy and paste of edits. Edits are non-destructive and you can save versions of them.</p></div>
+      <div class="card"><div class="ic">🎨</div><h3>Creative Looks</h3><p>Sony Creative Looks are measured against the camera's own JPEGs, plus a built-in Fujifilm Simulations group. You can set a default look per camera, import recipes, and keep favourites.</p></div>
+      <div class="card"><div class="ic">🌅</div><h3>Real HDR</h3><p>RAWs are shown with extra highlight headroom on HDR displays. Exports include gain maps that Photos, Safari and Instagram understand.</p></div>
+      <div class="card"><div class="ic">🔎</div><h3>Search people and things</h3><p>Find faces, places, file names, and what's in the picture (“beach”, “dog”, “cake”) with on-device Vision.</p></div>
+      <div class="card"><div class="ic">🗺️</div><h3>Map &amp; geotag</h3><p>See where you shot, and add a location to photos that don't have one.</p></div>
+      <div class="card"><div class="ic">📤</div><h3>Export your way</h3><p>Export all keepers, the selected shots or the current one. Choose full size, 4096, 2048, Instagram or 1024, then save to a folder or a Photos album, or open the Share menu.</p></div>
+      <div class="card"><div class="ic">🗑️</div><h3>Safe by design</h3><p>Rejected shots go to the Trash, never deleted outright, and every bulk action can be undone. Edits live in Apixa's own sidecar files.</p></div>
+      <div class="card"><div class="ic">🔒</div><h3>Private</h3><p>Analysis, faces and labels are all computed on your Mac. Apixa makes one network request: the update check.</p></div>
+      <div class="card"><div class="ic">🔄</div><h3>Updates itself</h3><p>Check for Updates downloads the release, verifies its checksum and signature, swaps it in and relaunches. Your ratings and edits are kept.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="shortcuts">
+  <div class="wrap">
+    <h2>Made for the keyboard</h2>
+    <p class="sub">Press a key while this page is open to see what it does in Apixa.</p>
+    <div class="keys" id="keys"></div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="sub">Apixa is free and open source. It isn't notarized by Apple, so use the one-line installer, or open the app the first time with right-click ▸ Open.</p>
+    <div class="install">
+      <div>
+        <h3>One line (installs or updates)</h3>
+        <pre id="cmd">curl -fsSL https://raw.githubusercontent.com/ankitsny/apixa/main/scripts/install.sh | sh<button class="btn small ghost" id="copy">Copy</button></pre>
+        <p style="color:var(--dim);font-size:14px">This installs Apixa in /Applications (or ~/Applications). Any older copy goes to the Trash.</p>
+      </div>
+      <div>
+        <h3>Or by hand</h3>
+        <ol>
+          <li>Download <b>Apixa-&lt;version&gt;.zip</b> from the <a href="https://github.com/ankitsny/apixa/releases/latest">latest release</a>.</li>
+          <li>Unzip it and move <b>Apixa.app</b> to Applications.</li>
+          <li>The first time, <b>right-click ▸ Open</b>. After that, Apixa updates itself.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>Which cameras and files does it support?</summary><p>Any RAW that macOS can read (Sony, Fujifilm, Canon, Nikon, Panasonic, DNG and more), as well as JPEG, HEIC and PNG. RAW+JPEG pairs are treated as a single photo.</p></details>
+    <details><summary>Does it change my original files?</summary><p>No. Ratings and edits are kept in Apixa's library and its own sidecars. Rejected shots are only moved to the Trash when you ask, and you can undo it.</p></details>
+    <details><summary>Do my photos leave my Mac?</summary><p>No. Stacking, ratings, faces, eye detection and content labels all use Apple's on-device frameworks. The only network request is the update check to GitHub.</p></details>
+    <details><summary>How do updates work?</summary><p>Every release is signed with the same certificate. Apixa only installs a download that matches the published SHA-256 checksum and carries that signature, so macOS keeps the permissions you've already granted.</p></details>
+    <details><summary>Do I need an HDR display?</summary><p>No. On a standard display you see a normal picture. HDR highlights appear on MacBook Pro XDR, Pro Display XDR and other HDR screens.</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span><img src="media/icon.png" alt=""> Apixa</span>
+    <a href="https://github.com/ankitsny/apixa">Source</a>
+    <a href="https://github.com/ankitsny/apixa/releases">Releases</a>
+    <a href="https://github.com/ankitsny/apixa/issues">Report a problem</a>
+    <span style="margin-left:auto">Built with SwiftUI, Vision and Core Image. No third-party dependencies.</span>
+  </div>
+</footer>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+
+/* ---------- tabs ---------- */
+let pane = "cull";
+$$(".tabs button").forEach(b => b.onclick = () => showPane(b.dataset.pane));
+function showPane(p) {
+  pane = p;
+  $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.pane === p));
+  $$(".pane").forEach(x => x.classList.toggle("on", x.id === p));
+  if (p === "hdr") drawHDR();
+}
+
+/* ---------- procedural portrait (cull demo) ---------- */
+// Each burst frame: blur (px), eyes (0 closed … 1 open), exposure offset, small framing shift.
+const shots = [
+  { blur: 0.4, eyes: 1.0, exp: 0.00, dx: 0,   smile: 1.0 },
+  { blur: 5.5, eyes: 1.0, exp: 0.02, dx: 18,  smile: 0.9 },
+  { blur: 0.6, eyes: 0.05, exp: 0.00, dx: -6, smile: 0.8 },
+  { blur: 1.2, eyes: 0.9, exp: -0.18, dx: 10, smile: 0.6 },
+  { blur: 0.3, eyes: 0.85, exp: 0.06, dx: -14, smile: 0.7 },
+  { blur: 2.6, eyes: 0.4, exp: 0.10, dx: 22,  smile: 0.5 },
+];
+shots.forEach((s, i) => {
+  s.id = i;
+  s.sharp = clamp(1 - s.blur / 6);
+  s.expo = clamp(1 - Math.abs(s.exp) * 3.2);
+  s.score = s.sharp * 0.5 + Math.min(s.eyes, 1) * 0.3 + s.expo * 0.2;
+  s.auto = Math.max(1, Math.round(s.score * 5));
+  s.rating = null; s.mark = "none"; s.why = "";
+});
+
+function portrait(ctx, w, h, s) {
+  ctx.save();
+  ctx.filter = s.blur > 0.5 ? `blur(${s.blur * w / 960}px)` : "none";
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, "#f6b26b"); g.addColorStop(0.55, "#e7708a"); g.addColorStop(1, "#5d4bb3");
+  ctx.fillStyle = g; ctx.fillRect(-20, -20, w + 40, h + 40);
+  // bokeh
+  for (let i = 0; i < 14; i++) {
+    const x = (i * 137 % 100) / 100 * w, y = (i * 59 % 100) / 100 * h * 0.7, r = (12 + (i * 31 % 30)) * w / 960;
+    ctx.fillStyle = `rgba(255,240,210,${0.10 + (i % 4) * 0.05})`; ctx.beginPath(); ctx.arc(x, y, r * 2, 0, 7); ctx.fill();
+  }
+  const cx = w * 0.5 + s.dx * w / 960, cy = h * 0.52, u = w / 960;
+  // shoulders
+  ctx.fillStyle = "#283a6b"; ctx.beginPath(); ctx.ellipse(cx, cy + 330 * u, 260 * u, 190 * u, 0, 0, 7); ctx.fill();
+  // neck
+  ctx.fillStyle = "#c98a62"; ctx.fillRect(cx - 42 * u, cy + 90 * u, 84 * u, 80 * u);
+  // hair back
+  ctx.fillStyle = "#2a1c18"; ctx.beginPath(); ctx.ellipse(cx, cy - 20 * u, 150 * u, 175 * u, 0, 0, 7); ctx.fill();
+  // face
+  ctx.fillStyle = "#e0a47a"; ctx.beginPath(); ctx.ellipse(cx, cy, 118 * u, 145 * u, 0, 0, 7); ctx.fill();
+  // fringe
+  ctx.fillStyle = "#2a1c18"; ctx.beginPath(); ctx.ellipse(cx - 30 * u, cy - 120 * u, 120 * u, 50 * u, -0.25, 0, 7); ctx.fill();
+  // eyes
+  for (const side of [-1, 1]) {
+    const ex = cx + side * 45 * u, ey = cy - 10 * u, open = clamp(s.eyes);
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(ex, ey, 22 * u, Math.max(1.5, 13 * open) * u, 0, 0, 7); ctx.fill();
+    if (open > 0.25) { ctx.fillStyle = "#3b2414"; ctx.beginPath(); ctx.arc(ex, ey, 9 * u * Math.min(1, open + 0.3), 0, 7); ctx.fill(); }
+    ctx.strokeStyle = "#5a3420"; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.ellipse(ex, ey, 22 * u, Math.max(1.5, 13 * open) * u, 0, Math.PI, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex - 24 * u, ey - 30 * u); ctx.quadraticCurveTo(ex, ey - 40 * u, ex + 24 * u, ey - 30 * u); ctx.stroke();
+  }
+  // mouth
+  ctx.strokeStyle = "#9b3e3e"; ctx.lineWidth = 5 * u; ctx.beginPath();
+  ctx.moveTo(cx - 36 * u, cy + 62 * u); ctx.quadraticCurveTo(cx, cy + (62 + 30 * s.smile) * u, cx + 36 * u, cy + 62 * u); ctx.stroke();
+  ctx.restore();
+  if (s.exp) { ctx.fillStyle = s.exp > 0 ? `rgba(255,255,255,${s.exp})` : `rgba(0,0,0,${-s.exp})`; ctx.fillRect(0, 0, w, h); }
+}
+
+const strip = $("#strip");
+shots.forEach(s => {
+  const d = document.createElement("div"); d.className = "thumb"; d.dataset.i = s.id;
+  d.innerHTML = `<canvas width="240" height="160"></canvas><span class="mk"></span><span class="st"></span><span class="why"></span>`;
+  portrait(d.querySelector("canvas").getContext("2d"), 240, 160, s);
+  d.onclick = () => select(s.id);
+  strip.appendChild(d);
+});
+
+let sel = 0; const history = [];
+function select(i) { sel = (i + shots.length) % shots.length; render(); }
+function snapshot() { history.push(shots.map(s => ({ mark: s.mark, why: s.why, rating: s.rating }))); }
+function undo() {
+  const h = history.pop(); if (!h) return log("Nothing to undo.");
+  h.forEach((v, i) => Object.assign(shots[i], v)); render(); log("Undone.");
+}
+function mark(m) { snapshot(); shots[sel].mark = m; shots[sel].why = ""; render(); if (m !== "none") select(sel + 1); }
+function rate(r) { snapshot(); shots[sel].rating = r; render(); }
+function log(t) { $("#log").textContent = t; }
+
+function render() {
+  const s = shots[sel], big = $("#big");
+  portrait(big.getContext("2d"), big.width, big.height, s);
+  const b = $("#bigBadge");
+  b.hidden = s.mark === "none"; b.className = "badge " + s.mark;
+  b.textContent = s.mark === "keep" ? "✓ Keep" : "✕ Reject" + (s.why ? " · " + s.why : "");
+  const r = s.rating ?? s.auto;
+  $("#stars").innerHTML = [1, 2, 3, 4, 5].map(n => n <= r ? `<b data-r="${n}">★</b>` : `<span data-r="${n}">★</span>`).join("");
+  $("#ratingNote").textContent = s.rating ? "Your rating (press 0 for automatic)" : "Automatic rating. Click a star or press 1–5.";
+  const set = (id, v) => { $("#m" + id).style.setProperty("--v", Math.round(v * 100) + "%"); $("#v" + id).textContent = Math.round(v * 100); };
+  set("Sharp", s.sharp); set("Eyes", clamp(s.eyes)); set("Exp", s.expo);
+  $$(".thumb").forEach((t, i) => {
+    const x = shots[i];
+    t.className = "thumb" + (i === sel ? " sel" : "") + (x.mark !== "none" ? " " + x.mark : "");
+    t.querySelector(".mk").textContent = x.mark === "keep" ? "✓" : x.mark === "reject" ? "✕" : "";
+    t.querySelector(".mk").style.display = x.mark === "none" ? "none" : "grid";
+    t.querySelector(".st").textContent = "★".repeat(x.rating ?? x.auto);
+    const w = t.querySelector(".why"); w.textContent = x.why; w.style.display = x.why ? "" : "none";
+  });
+}
+$("#stars").onclick = e => { const r = e.target.dataset.r; if (r) rate(+r); };
+$$("[data-act]").forEach(b => b.onclick = () => mark({ keep: "keep", reject: "reject", clear: "none" }[b.dataset.act]));
+$("#undo").onclick = undo;
+$("#firstCull").onclick = firstCull;
+
+function firstCull() {
+  snapshot();
+  const open = shots.filter(s => s.mark === "none");
+  if (!open.length) return log("Every shot is already marked. First Cull leaves your marks alone.");
+  const best = open.filter(s => s.sharp > 0.5 && s.eyes > 0.3).sort((a, b) => b.score - a.score)[0];
+  let k = 0, r = { blurry: 0, eyes: 0, weaker: 0 };
+  open.forEach((s, n) => setTimeout(() => {
+    if (s === best) { s.mark = "keep"; s.why = ""; k++; }
+    else if (s.sharp < 0.5) { s.mark = "reject"; s.why = "blurry"; r.blurry++; }
+    else if (s.eyes < 0.3) { s.mark = "reject"; s.why = "eyes"; r.eyes++; }
+    else { s.mark = "reject"; s.why = "weaker"; r.weaker++; }
+    render();
+    if (n === open.length - 1) log(`Kept ${k}. Rejected ${r.weaker} weaker, ${r.blurry} blurry, ${r.eyes} with closed eyes. One ⌘Z undoes it.`);
+  }, 140 * n));
+  if (best) setTimeout(() => select(best.id), 140 * open.length);
+}
+render();
+
+/* ---------- looks ---------- */
+const W = 960, H = 640;
+function landscape(ctx, w, h, hi = 0.7) {
+  const u = w / 960;
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+  sky.addColorStop(0, "#3a64c8"); sky.addColorStop(0.55, "#8fb3e8"); sky.addColorStop(1, "#ffd29a");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  // sun
+  const sun = ctx.createRadialGradient(690 * u, 250 * u, 0, 690 * u, 250 * u, 220 * u);
+  sun.addColorStop(0, "rgba(255,250,235,1)"); sun.addColorStop(0.16, `rgba(255,240,200,${0.6 + hi * 0.4})`); sun.addColorStop(1, "rgba(255,220,160,0)");
+  ctx.fillStyle = sun; ctx.fillRect(0, 0, w, h);
+  // clouds
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  [[180, 140, 1], [330, 110, .7], [520, 170, .8], [820, 120, .6]].forEach(([x, y, s]) => {
+    for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.ellipse((x + i * 34 * s) * u, (y + Math.sin(i) * 8) * u, 46 * s * u, 22 * s * u, 0, 0, 7); ctx.fill(); }
+  });
+  // far mountains
+  const m = (col, base, amp, f, ph) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 8) ctx.lineTo(x, (base - amp * Math.abs(Math.sin(x / w * f + ph)) - amp * 0.4 * Math.sin(x / w * f * 3.1)) * u);
+    ctx.lineTo(w, h); ctx.fill(); };
+  m("#7c86b8", 400, 120, 4.2, 0.4); m("#4f5f8f", 430, 90, 6.3, 1.7);
+  // lake
+  const lake = ctx.createLinearGradient(0, 430 * u, 0, h); lake.addColorStop(0, "#9ec3e6"); lake.addColorStop(1, "#2b4f7e");
+  ctx.fillStyle = lake; ctx.fillRect(0, 430 * u, w, h);
+  ctx.fillStyle = "rgba(255,245,215,.55)"; ctx.fillRect(640 * u, 440 * u, 100 * u, 6 * u); ctx.fillRect(660 * u, 460 * u, 60 * u, 5 * u);
+  // meadow + trees
+  ctx.fillStyle = "#3f7b3a"; ctx.beginPath(); ctx.moveTo(0, 520 * u); ctx.quadraticCurveTo(300 * u, 470 * u, 560 * u, 560 * u); ctx.lineTo(560 * u, h); ctx.lineTo(0, h); ctx.fill();
+  ctx.fillStyle = "#e8c140"; for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc((i * 47 % 520) * u, (560 + i * 13 % 70) * u, 3 * u, 0, 7); ctx.fill(); }
+  for (let i = 0; i < 7; i++) {
+    const x = (40 + i * 70) * u, y = (520 - (i % 3) * 14) * u;
+    ctx.fillStyle = "#1f4d2c"; ctx.beginPath(); ctx.moveTo(x, y - 120 * u); ctx.lineTo(x - 34 * u, y); ctx.lineTo(x + 34 * u, y); ctx.fill();
+  }
+  // red boat
+  ctx.fillStyle = "#d8322f"; ctx.beginPath(); ctx.moveTo(720 * u, 540 * u); ctx.lineTo(850 * u, 540 * u); ctx.lineTo(825 * u, 566 * u); ctx.lineTo(742 * u, 566 * u); ctx.fill();
+  ctx.fillStyle = "#f4efe6"; ctx.beginPath(); ctx.moveTo(785 * u, 536 * u); ctx.lineTo(785 * u, 470 * u); ctx.lineTo(830 * u, 536 * u); ctx.fill();
+}
+
+// look: exposure, contrast, saturation, warmth, tint, fade (lifted blacks), shadows/highlights tint, mono, sepia
+const LOOKS = {
+  "Sony Creative Looks": {
+    "Standard": {}, "Vivid": { con: .14, sat: .35 }, "Portrait": { con: -.05, sat: -.1, warm: .03 },
+    "Natural": { con: -.08, sat: -.18 }, "Film (FL)": { con: .08, sat: -.15, sh: [-.03, .02, .05], hl: [.04, .02, -.03], fade: .03 },
+    "Instant (IN)": { con: -.12, sat: -.28, fade: .09, warm: .02 }, "Soft High-key": { exp: .12, con: -.15, sat: -.1, fade: .05 },
+    "Black & White": { mono: 1, con: .12 }, "Sepia": { mono: 1, sepia: 1, con: .05 },
+  },
+  "Fujifilm Simulations": {
+    "Classic Chrome": { con: .12, sat: -.3, sh: [-.02, 0, .03], hl: [.02, .01, -.02] },
+    "Velvia": { con: .2, sat: .55 }, "Classic Neg": { con: .16, sat: -.12, sh: [-.04, .03, .05], hl: [.05, 0, -.04] },
+    "Eterna": { con: -.2, sat: -.35, fade: .04, sh: [-.01, .02, .03] }, "Acros": { mono: 1, con: .22 },
+    "Nostalgic Neg": { con: .02, sat: -.05, warm: .06, hl: [.06, .03, -.02], fade: .03 },
+  },
+};
+const groups = Object.keys(LOOKS);
+let group = groups[0], look = "Standard";
+
+const before = $("#before"), after = $("#after");
+const baseCtx = before.getContext("2d"); landscape(baseCtx, W, H);
+const base = baseCtx.getImageData(0, 0, W, H);
+
+function apply(src, L, adj = { exp: 0, con: 0, warm: 0 }) {
+  const out = new ImageData(src.width, src.height), s = src.data, d = out.data;
+  const exp = Math.pow(2, (L.exp || 0) + adj.exp), con = 1 + (L.con || 0) + adj.con, sat = 1 + (L.sat || 0);
+  const warm = (L.warm || 0) + adj.warm, fade = L.fade || 0, sh = L.sh || [0, 0, 0], hl = L.hl || [0, 0, 0];
+  for (let i = 0; i < s.length; i += 4) {
+    let r = s[i] / 255 * exp, g = s[i + 1] / 255 * exp, b = s[i + 2] / 255 * exp;
+    r = .5 + (r - .5) * con; g = .5 + (g - .5) * con; b = .5 + (b - .5) * con;
+    let y = .2126 * r + .7152 * g + .0722 * b;
+    if (L.mono) {
+      r = g = b = y;
+      if (L.sepia) { r = y * 1.07 + .03; g = y * .98 + .01; b = y * .82; }
+    } else { r = y + (r - y) * sat; g = y + (g - y) * sat; b = y + (b - y) * sat; }
+    r += warm; b -= warm;
+    const ws = (1 - y) * (1 - y), wh = y * y;
+    r += sh[0] * ws + hl[0] * wh; g += sh[1] * ws + hl[1] * wh; b += sh[2] * ws + hl[2] * wh;
+    r = fade + r * (1 - fade); g = fade + g * (1 - fade); b = fade + b * (1 - fade);
+    d[i] = clamp(r) * 255; d[i + 1] = clamp(g) * 255; d[i + 2] = clamp(b) * 255; d[i + 3] = 255;
+  }
+  return out;
+}
+
+// small source for tiles
+const tileSrc = (() => { const c = document.createElement("canvas"); c.width = 240; c.height = 160; const x = c.getContext("2d"); landscape(x, 240, 160); return x.getImageData(0, 0, 240, 160); })();
+
+function drawGroups() {
+  $("#groups").innerHTML = groups.map(g => `<button class="chip${g === group ? " on" : ""}" data-g="${g}">${g}</button>`).join("");
+  $$("#groups .chip").forEach(c => c.onclick = () => { group = c.dataset.g; look = Object.keys(LOOKS[group])[0]; drawGroups(); drawLook(); });
+  const t = $("#tiles"); t.innerHTML = "";
+  Object.entries(LOOKS[group]).forEach(([name, L]) => {
+    const d = document.createElement("div"); d.className = "tile" + (name === look ? " on" : ""); d.dataset.n = name;
+    d.innerHTML = `<canvas width="240" height="160"></canvas><span>${name}</span>`;
+    d.querySelector("canvas").getContext("2d").putImageData(apply(tileSrc, L), 0, 0);
+    d.onclick = () => { look = name; $$(".tile").forEach(x => x.classList.toggle("on", x.dataset.n === name)); drawLook(); };
+    t.appendChild(d);
+  });
+}
+let raf = 0;
+function drawLook() {
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(() => {
+    const adj = { exp: +$("#sExp").value / 100, con: +$("#sCon").value / 200, warm: +$("#sWarm").value / 1000 };
+    after.getContext("2d").putImageData(apply(base, LOOKS[group][look], adj), 0, 0);
+    $("#afterLbl").textContent = look;
+  });
+}
+["Exp", "Con", "Warm"].forEach(k => $("#s" + k).oninput = e => { $("#vs" + k).textContent = e.target.value; drawLook(); });
+const split = $("#split");
+const move = e => { const r = split.getBoundingClientRect(); split.style.setProperty("--x", clamp((e.clientX - r.left) / r.width) * 100 + "%"); };
+split.addEventListener("pointerdown", e => { split.setPointerCapture(e.pointerId); move(e); });
+split.addEventListener("pointermove", e => { if (e.buttons) move(e); });
+drawGroups(); drawLook();
+
+/* ---------- HDR ---------- */
+function drawHDR() {
+  const hi = +$("#hdrAmt").value / 100;
+  for (const [id, hdr] of [["sdr", false], ["hdrc", true]]) {
+    const c = $("#" + id), x = c.getContext("2d");
+    landscape(x, c.width, c.height, hi);
+    const img = x.getImageData(0, 0, c.width, c.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      // Scene-referred brightness: push highlights up with the slider.
+      const y = (d[i] + d[i + 1] + d[i + 2]) / 765, boost = 1 + hi * 1.6 * Math.max(0, y - .55) / .45;
+      for (let k = 0; k < 3; k++) {
+        const v = d[i + k] / 255 * boost;
+        // SDR clips; HDR rolls off smoothly into the headroom (shown here compressed into 0…1).
+        d[i + k] = 255 * (hdr ? v / (1 + Math.max(0, v - .8) * .9) : Math.min(1, v));
+      }
+    }
+    x.putImageData(img, 0, 0);
+    if (hdr) { x.globalCompositeOperation = "lighter"; const g = x.createRadialGradient(c.width * .72, c.height * .39, 0, c.width * .72, c.height * .39, c.width * .18);
+      g.addColorStop(0, `rgba(255,230,170,${.25 * hi})`); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = "source-over"; }
+  }
+}
+$("#hdrAmt").oninput = drawHDR;
+
+/* ---------- keyboard ---------- */
+const KEYS = [
+  ["P", "Keep"], ["X", "Reject"], ["U", "Clear mark"], ["1–5", "Rate"], ["0", "Automatic rating"],
+  ["← →", "Photo in stack"], ["↑ ↓", "Previous / next stack"], ["B", "Keep best in this stack"], ["⇧⌘K", "First Cull"],
+  ["F", "Full screen"], ["Y", "Cycle before / after"], ["Z", "Zoom 100% / fit"], ["C", "Crop & straighten"],
+  ["R", "Show RAW / JPEG"], ["G", "Cycle background"], ["⌘1 ⌘2 ⌘3", "Photo · Looks · Map"],
+  ["⌥⌘C / ⌥⌘V", "Copy / paste edits"], ["⌘L", "Set location"], ["⌘Z", "Undo"],
+];
+$("#keys").innerHTML = KEYS.map(([k, t]) => `<div class="key" data-k="${k}"><span class="kbd">${k}</span>${t}</div>`).join("");
+
+let winFocus = false;
+const winEl = $("#win");
+winEl.addEventListener("pointerdown", () => { winFocus = true; $("#winhint").textContent = "keys active"; });
+document.addEventListener("pointerdown", e => { if (!winEl.contains(e.target)) { winFocus = false; $("#winhint").textContent = "click to use keys"; } });
+
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, textarea")) return;
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const lab = { ArrowLeft: "← →", ArrowRight: "← →", ArrowUp: "↑ ↓", ArrowDown: "↑ ↓" }[k]
+    || (/^[1-5]$/.test(k) && !e.metaKey ? "1–5" : null)
+    || (e.metaKey && e.shiftKey && k === "K" ? "⇧⌘K" : null)
+    || (e.metaKey && k === "Z" ? "⌘Z" : null) || (!e.metaKey ? k : null);
+  const el = lab && $$(".key").find(x => x.dataset.k === lab);
+  if (el) { el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 450); }
+  if (!winFocus || pane !== "cull") { if (winFocus && pane === "looks" && k === "Y") split.style.setProperty("--x", split.style.getPropertyValue("--x") === "100%" ? "0%" : "100%"); return; }
+  const act = {
+    P: () => mark("keep"), X: () => mark("reject"), U: () => mark("none"), "0": () => rate(null),
+    ArrowLeft: () => select(sel - 1), ArrowRight: () => select(sel + 1),
+    B: () => { snapshot(); const open = shots.filter(s => s.mark === "none"); const best = [...shots].sort((a, b) => b.score - a.score)[0];
+      shots.forEach(s => { if (s.mark === "none") { s.mark = s === best ? "keep" : "reject"; s.why = ""; } }); render(); log(`Kept the best of ${open.length}.`); },
+  };
+  if (e.metaKey && e.shiftKey && k === "K") { e.preventDefault(); return firstCull(); }
+  if (e.metaKey && k === "Z") { e.preventDefault(); return undo(); }
+  if (e.metaKey) return;
+  if (/^[1-5]$/.test(k)) { e.preventDefault(); return rate(+k); }
+  if (act[k]) { e.preventDefault(); act[k](); }
+});
+
+/* ---------- copy ---------- */
+$("#copy").onclick = () => { navigator.clipboard.writeText($("#cmd").firstChild.textContent.trim()); $("#copy").textContent = "Copied"; setTimeout(() => $("#copy").textContent = "Copy", 1400); };
+</script>
+</body>
+</html>
