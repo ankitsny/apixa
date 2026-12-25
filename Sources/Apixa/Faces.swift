@@ -103,5 +103,6 @@ extension LibraryStore {
         a.baseName.localizedCaseInsensitiveContains(q)
             || a.faceNames.values.contains { $0.localizedCaseInsensitiveContains(q) }
             || (a.effectiveLocation?.placeName?.localizedCaseInsensitiveContains(q) ?? false)
+            || a.labels.contains { $0.localizedCaseInsensitiveContains(q) }
     }
 }

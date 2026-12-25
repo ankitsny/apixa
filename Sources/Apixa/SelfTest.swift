@@ -1,4 +1,5 @@
 import Foundation
+import Vision
 import SwiftUI
 import AppKit
 import ImageIO
@@ -148,6 +149,113 @@ enum SelfTest {
             Task { @MainActor in
                 setvbuf(stdout, nil, _IOLBF, 0)
                 _ = await SonyFit.run(folders, save: args.contains("--save")) { print($0) }
+                exit(0)
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--cullplan"), i + 1 < args.count {
+            // What First Cull would mark in a folder (nothing is applied).
+            Task { @MainActor in
+                let store = LibraryStore()
+                store.load(URL(fileURLWithPath: args[i + 1]))
+                while store.isScanning { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .seconds(2))
+                let withEyes = store.assets.filter { $0.eyesOpen != nil }.count
+                print("\(store.assets.count) shots, \(store.stacks.count) stacks, eye openness measured on \(withEyes)")
+                let plan = store.cullPlan(CullOptions())
+                for r in CullReason.allCases { print("  \(r.rawValue): \(plan.filter { $0.reason == r }.count)") }
+                print("  eyes closed: " + plan.filter { $0.reason == .eyes }.map(\.asset.baseName).joined(separator: " "))
+                print("  kept best but eyes nearly closed: " + plan.filter { $0.reason == .best && $0.asset.eyesNearlyClosed }.map(\.asset.baseName).joined(separator: " "))
+                var freq: [String: Int] = [:]
+                for a in store.assets { for l in a.labels { freq[l, default: 0] += 1 } }
+                print("labelled \(store.assets.filter { !$0.labels.isEmpty }.count) shots; common labels: " + freq.sorted { $0.value > $1.value }.prefix(25).map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+                for q in args.dropFirst(i + 2).filter({ !$0.hasPrefix("--") }) {
+                    print("search “\(q)”: \(store.assets.filter { store.matches($0, q) }.count) shots")
+                }
+                exit(0)
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--eyedump"), i + 2 < args.count {
+            // Eye openness for every face photo in <folder>; writes face crops of the lowest scores to <out>.
+            let folder = URL(fileURLWithPath: args[i + 1]), out = URL(fileURLWithPath: args[i + 2])
+            Task {
+                try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+                let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { ["arw", "jpg", "jpeg"].contains($0.pathExtension.lowercased()) }
+                let rows = await withTaskGroup(of: (String, Double, CGImage?)?.self) { g -> [(String, Double, CGImage?)] in
+                    // At most 8 at a time: Vision blocks on its own queues, so unbounded fan-out deadlocks.
+                    var next = 0
+                    func add() {
+                        guard next < files.count else { return }
+                        let f = files[next]; next += 1
+                        g.addTask { await Blocking.run {
+                            let isRaw = f.pathExtension.lowercased() == "arw"
+                            guard let img = Analyzer.loadImage(f, maxPixel: 1600, isRaw: isRaw) else { return nil }
+                            let req = VNDetectFaceRectanglesRequest()
+                            try? VNImageRequestHandler(cgImage: img, options: [:]).perform([req])
+                            let rects = (req.results ?? []).map(\.boundingBox)
+                            guard let d = Analyzer.eyeOpennessDetail(img, rects) else { return nil }
+                            let e = d.value, big = d.face
+                            let W = CGFloat(img.width), H = CGFloat(img.height)
+                            let crop = img.cropping(to: CGRect(x: big.minX * W, y: (1 - big.maxY) * H, width: big.width * W, height: big.height * H).integral)
+                            return (f.lastPathComponent, e, crop)
+                        } }
+                    }
+                    for _ in 0..<8 { add() }
+                    var o: [(String, Double, CGImage?)] = []
+                    for await r in g { if let r { o.append(r) }; add() }
+                    return o
+                }
+                let sorted = rows.sorted { $0.1 < $1.1 }
+                let vals = sorted.map(\.1)
+                print("\(files.count) files, \(rows.count) with a measurable face")
+                for q in [0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9] { print(String(format: "  p%02d %.3f", Int(q * 100), vals[min(vals.count - 1, Int(Double(vals.count) * q))])) }
+                for (k, r) in sorted.prefix(24).enumerated() {
+                    print(String(format: "%2d %.3f %@", k, r.1, r.0))
+                    if let c = r.2, let d = CGImageDestinationCreateWithURL(out.appendingPathComponent(String(format: "%02d-%.3f.jpg", k, r.1)) as CFURL, "public.jpeg" as CFString, 1, nil) {
+                        CGImageDestinationAddImage(d, c, nil); CGImageDestinationFinalize(d)
+                    }
+                }
+                exit(0)
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--hdrexport"), i + 2 < args.count {
+            // Export a RAW as HDR JPEG + HEIC (gain map) into <dir>, then report what the files contain.
+            let raw = URL(fileURLWithPath: args[i + 1]), dir = URL(fileURLWithPath: args[i + 2])
+            Task { @MainActor in
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                for f in [Develop.Format.jpeg, .heic] {
+                    let dest = LibraryStore.uniqueURL(folder: dir, base: raw.deletingPathExtension().lastPathComponent + "-hdr", ext: f.ext)
+                    var o = Develop.SaveOptions(); o.format = f; o.maxPixel = 2048; o.hdr = true
+                    let t = Date()
+                    do { try await Develop.saveCopy(raw: raw, jpeg: nil, useRaw: true, adjustments: Adjustments(), location: nil, rating: 4, options: o, to: dest) }
+                    catch { print("\(f.rawValue): failed \(error)"); continue }
+                    let src = CGImageSourceCreateWithURL(dest as CFURL, nil)!
+                    let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+                    let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+                    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+                    let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+                    let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+                    let expanded = CIImage(contentsOf: dest, options: [.expandToHDR: true])
+                    print("\(f.rawValue): \(dest.lastPathComponent) \(size / 1024) KB in \(Int(Date().timeIntervalSince(t) * 1000)) ms | ISO gain map \(iso) | Apple gain map \(apple) | headroom \(expanded?.contentHeadroom ?? 0) | EXIF camera \((props[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] ?? "none") ISO \((exif?[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first ?? -1) | rating \((props[kCGImagePropertyIPTCDictionary] as? [CFString: Any])?[kCGImagePropertyIPTCStarRating] ?? "none")")
+                }
+                exit(0)
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--updatetest") {
+            // Latest release vs this build, and whether an app (default: this one) passes the signer check. Installs nothing.
+            let app = i + 1 < args.count ? URL(fileURLWithPath: args[i + 1]) : Bundle.main.bundleURL
+            Task { @MainActor in
+                print("this build:", Updater.currentVersion, "| release-signed:", Updater.isReleaseBuild)
+                do { try Updater.verify(app); print("\(app.lastPathComponent): signed by Apixa's certificate") }
+                catch { print("\(app.lastPathComponent): \(error.localizedDescription)") }
+                do {
+                    let r = try await Updater.latest()
+                    print("latest:", r.version, "| newer:", Updater.isNewer(r.version, than: Updater.currentVersion), "| zip:", r.zip.lastPathComponent, "| sha256:", r.sha256 != nil)
+                } catch { print("latest: \(error.localizedDescription)") }
                 exit(0)
             }
             return

@@ -6,11 +6,16 @@ Creative Looks, and moves rejects to the Trash (undoable).
 
 Built with SwiftUI, Vision and Core Image's RAW 9 decoder. No third-party dependencies.
 
-- **Cull:** stacks of similar shots, automatic 1–5★ ratings with a full breakdown, keep / reject, best-of-stack pick.
+- **Cull:** stacks of similar shots, automatic 1–5★ ratings with a full breakdown, keep / reject, and **First Cull**
+  (⇧⌘K): keep the best of each stack and reject weaker, blurry and closed-eye shots, reviewed before anything is marked.
 - **Develop:** exposure, tone, curves, colour, noise reduction, crop and straighten, Apple's auto-enhance, before/after,
-  histogram / RGB waveform / vectorscope.
-- **Looks:** Sony Creative Looks learned from Sony's own renders, importable recipes, Picture Profiles, Apple photo filters.
-- **Organise:** locations (bulk geotag, map heatmap), face naming, star ratings and locations written into files as metadata.
+  histogram / RGB waveform / vectorscope, **HDR** viewing on XDR / HDR screens, and saved **versions** of a photo's edits.
+- **Looks:** Sony Creative Looks learned from Sony's own renders, Fujifilm simulations, importable recipes, Picture
+  Profiles, Apple photo filters; grouped, searchable, favourites, and a default look per camera.
+- **Export:** this photo, selected groups or all keepers; full size, web or Instagram; JPEG / HEIC with an HDR gain map;
+  then reveal, add to a Photos album or share (AirDrop, Messages…).
+- **Organise:** locations (bulk geotag, map heatmap), face naming, search by people, places and what's in the picture,
+  star ratings and locations written into files as metadata.
 - **Safe:** originals are never modified beyond metadata, nothing is deleted (Trash only), and everything can be undone.
 
 ## Build
@@ -30,8 +35,16 @@ with full Xcode. Once Xcode is installed, `@ViewState` can go back to `@State`.
 
 Every push to `main` runs [`.github/workflows/release.yml`](.github/workflows/release.yml): it builds the app on a
 macOS 27 runner, runs a smoke test, and publishes `Apixa-<version>.zip` as a GitHub release (version = the one in
-`Info.plist` plus the run number, e.g. `1.0.12`). The build is ad-hoc signed and not notarized, so on first launch
-right-click the app and choose Open.
+`Info.plist` plus the run number, e.g. `1.0.12`). Releases are signed with Apixa's self-signed certificate (not
+notarized, so on first launch right-click the app and choose Open). The certificate is backed up in the private
+`ankitsny/signing-keys` repo (`apixa/`); CI reads it from the `SIGNING_CERT_P12_BASE64` and `SIGNING_CERT_PASSWORD`
+Actions secrets and refuses to publish an ad-hoc build. Local `./build.sh` builds are ad-hoc unless `SIGN_P12` +
+`SIGN_P12_PASSWORD` (or `SIGN_IDENTITY`) are set.
+
+**Updates.** Apixa ▸ Check for Updates… (and a daily background check in release builds, Settings ▸ General) reads the
+latest GitHub release, downloads the zip, checks its SHA-256 and that it is signed by the same certificate (pinned in
+`Updater.swift`), moves the running copy to the Trash, puts the new one in its place and relaunches. Changing the
+certificate breaks updates and macOS permissions, so every release must use the same one.
 
 ## How it works
 
@@ -110,3 +123,9 @@ marks/ratings/locations/edits survive a reload. `--trashtest <folder>` runs tras
 `--sonyfit <folder> [--save]` learns look tables from Sony renders and prints left-out-scene accuracy.
 `--lookcompare <outdir> <folders…> [--dry]` learns looks from camera RAW+JPEG pairs. `--scopetest <image> <outdir>`
 draws the three scopes to PNGs.
+`--hdrtest <raw>` renders SDR and HDR and reports headroom, range above white and timing. `--hdrexport <raw> <outdir>`
+writes HDR JPEG/HEIC with gain maps and checks their metadata. `--eyedump <folder> <outdir>` measures eye openness
+and saves the lowest-scoring faces. `--cullplan <folder> [search terms…]` prints what First Cull would mark (nothing is
+applied) and the most common picture labels. `--rendertiff <raw> <out.tif>` and `--chartfit <dirs> [scenes]` measure
+looks against a colour-chart RAW rendered by Imaging Edge. `--updatetest [app]` prints this build's version, whether
+the app passes the update signer check, and the latest release (installs nothing).

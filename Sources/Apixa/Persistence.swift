@@ -120,6 +120,8 @@ struct CachedAnalysis: Codable, @unchecked Sendable {
     var featurePrint: Data?
     var facePrints: [Data]? = nil   // per face; empty Data = no print
     var faceSharpness: Double? = nil
+    var eyesOpen: Double? = nil         // -1 = measured, no usable face
+    var labels: [String]? = nil         // nil = not classified yet
 
     init(_ r: AnalysisResult, signature: [String: FileSignature]) {
         self.signature = signature
@@ -127,6 +129,8 @@ struct CachedAnalysis: Codable, @unchecked Sendable {
         sharpness = r.sharpness; meanLuma = r.meanLuma; highClip = r.highClip; shadowClip = r.shadowClip
         faceQuality = r.faceQuality; aesthetic = r.aesthetic; faces = r.faces; info = r.info; gps = r.gps
         faceSharpness = r.faceSharpness
+        eyesOpen = r.eyesOpen ?? (r.faces.isEmpty ? nil : -1)
+        labels = r.labels
         thumbJPEG = r.thumb.flatMap(Self.jpeg)
         featurePrint = r.featurePrint.flatMap { try? NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true) }
     }
@@ -137,6 +141,8 @@ struct CachedAnalysis: Codable, @unchecked Sendable {
         r.sharpness = sharpness; r.meanLuma = meanLuma; r.highClip = highClip; r.shadowClip = shadowClip
         r.faceQuality = faceQuality; r.aesthetic = aesthetic; r.faces = faces; r.info = info; r.gps = gps
         r.faceSharpness = faceSharpness
+        r.eyesOpen = (eyesOpen ?? -1) < 0 ? nil : eyesOpen
+        r.labels = labels
         if let d = thumbJPEG, let src = CGImageSourceCreateWithData(d as CFData, nil) {
             r.thumb = CGImageSourceCreateImageAtIndex(src, 0, nil)
         }

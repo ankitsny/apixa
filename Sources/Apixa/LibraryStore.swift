@@ -43,6 +43,7 @@ final class LibraryStore {
     var showAutoPickConfirm = false
     var showGeotag = false
     var showSaveCopy = false
+    var showCull = false
     var showSidecars = false
     var cropMode = false
     var mainMode = MainMode.photo
@@ -94,7 +95,7 @@ final class LibraryStore {
 
     /// Self-test runs never change the user's saved preferences.
     static let persistSettings = !CommandLine.arguments.contains {
-        ["--selftest", "--developtest", "--statetest", "--trashtest", "--metatest", "--perftest", "--stackdump", "--facedump", "--looktest", "--importlooks", "--darktest", "--nrtest", "--lookcompare", "--uidemo", "--measuretest", "--scopetest", "--autoundo", "--autotest", "--auditdump", "--sonyfit", "--refexport", "--refcompare", "--lookfit", "--camfit", "--handcheck", "--matchtest", "--basecheck", "--rendertiff", "--chartfit", "--hdrtest"].contains($0)
+        ["--selftest", "--developtest", "--statetest", "--trashtest", "--metatest", "--perftest", "--stackdump", "--facedump", "--looktest", "--importlooks", "--darktest", "--nrtest", "--lookcompare", "--uidemo", "--measuretest", "--scopetest", "--autoundo", "--autotest", "--auditdump", "--sonyfit", "--refexport", "--refcompare", "--lookfit", "--camfit", "--handcheck", "--matchtest", "--basecheck", "--rendertiff", "--chartfit", "--hdrtest", "--hdrexport", "--eyedump", "--cullplan", "--updatetest"].contains($0)
     }
 
     private static func pref(_ key: String, _ def: Double) -> Double {
@@ -244,7 +245,7 @@ final class LibraryStore {
             if let hit {
                 a.apply(hit.result)
                 a.facePrints = (hit.facePrints ?? []).map(FaceIndex.unarchive)
-                if !hit.faces.isEmpty && hit.faceSharpness == nil {
+                if hit.labels == nil || (!hit.faces.isEmpty && (hit.faceSharpness == nil || hit.eyesOpen == nil)) {
                     upgrades.append((id, key, a.displayURL, a.isRawOnly, hit.faces.map(\.rect)))
                 }
             } else {
@@ -253,22 +254,9 @@ final class LibraryStore {
                 sigs[id] = (key, sig)
             }
         }
-        // Analyses cached before face sharpness existed: add it from the preview (fast, no RAW decode).
-        if !upgrades.isEmpty {
-            let done = await withTaskGroup(of: (UUID, String, Double?).self) { g -> [(UUID, String, Double?)] in
-                for (id, key, url, isRaw, rects) in upgrades {
-                    g.addTask { await Blocking.run { (id, key, Analyzer.faceSharpness(displayURL: url, isRaw: isRaw, faces: rects)) } }
-                }
-                var out: [(UUID, String, Double?)] = []
-                for await r in g { out.append(r) }
-                return out
-            }
-            for (id, key, v) in done {
-                byID[id]?.faceSharpness = v ?? -1
-                self.cache[key]?.faceSharpness = v ?? -1   // -1 = tried, no usable face
-            }
-            saveCache()
-        }
+        // Analyses cached before face sharpness / eye openness / labels existed: fill them in from the preview in the
+        // background, so the folder opens (and new shots are analysed) without waiting for it.
+        if !upgrades.isEmpty { Task(priority: .utility) { await self.backfillExtras(upgrades) } }
         total = jobs.count
         progress = 0
         guard !jobs.isEmpty else { return 0 }
@@ -330,7 +318,7 @@ final class LibraryStore {
 
     // MARK: Saving user state (debounced)
 
-    private func scheduleSave() {
+    func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(600))
@@ -353,6 +341,38 @@ final class LibraryStore {
     private var stackGeneration = 0
 
     /// Fire-and-forget re-stack (slider drags, rating changes).
+    private func backfillExtras(_ upgrades: [(UUID, String, URL, Bool, [CGRect])]) async {
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
+            typealias Extra = (UUID, String, Double?, Double?, [String]?)
+            let done = await withTaskGroup(of: Extra.self) { g -> [Extra] in
+                // At most 4 at a time: Vision blocks on its own queues, so unbounded fan-out deadlocks.
+                var next = 0
+                func add() {
+                    guard next < upgrades.count else { return }
+                    let (id, key, url, isRaw, rects) = upgrades[next]; next += 1
+                    g.addTask { await Blocking.run { let e = Analyzer.extras(displayURL: url, isRaw: isRaw, faces: rects); return (id, key, e.sharpness, e.eyes, e.labels) } }
+                }
+                for _ in 0..<4 { add() }
+                var out: [Extra] = []
+                for await r in g { out.append(r); add() }
+                return out
+            }
+            for (id, key, sharp, eyes, labels) in done {
+                if self.cache[key]?.faceSharpness == nil, !(self.cache[key]?.faces.isEmpty ?? true) {
+                    byID[id]?.faceSharpness = sharp ?? -1
+                    self.cache[key]?.faceSharpness = sharp ?? -1   // -1 = tried, no usable face
+                }
+                if self.cache[key]?.eyesOpen == nil, !(self.cache[key]?.faces.isEmpty ?? true) {
+                    byID[id]?.eyesOpen = eyes
+                    self.cache[key]?.eyesOpen = eyes ?? -1
+                }
+                // [] when classification failed, so it isn't retried on every open.
+                byID[id]?.labels = labels ?? []
+                self.cache[key]?.labels = labels ?? []
+            }
+            saveCache()
+        }
+
     func restack() {
         Task { await restackAsync() }
     }
@@ -378,6 +398,7 @@ final class LibraryStore {
             a.isBest = sc.isBest
             a.ratingDetail = sc.detail
         }
+        applyDefaultLooks()
         let live = Set(assets.map(\.id))   // drop shots trashed while this restack ran
         stacks = out.groups.compactMap { ids in
             let members = ids.filter(live.contains).compactMap { byID[$0] }

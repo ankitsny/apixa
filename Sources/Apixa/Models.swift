@@ -93,6 +93,8 @@ final class PhotoAsset: Identifiable {
     var shadowClip: Double = 0       // fraction of pixels crushed
     var faceQuality: Double? = nil   // 0...1, nil if no faces
     var faceSharpness: Double? = nil // sharpness measured on the largest face, nil if no faces
+    var eyesOpen: Double? = nil      // least-open eye among the main faces; nil if no measurable face
+    var labels: [String] = []        // what's in the picture, for search
     var aesthetic: Double? = nil     // -1...1
     var metricsSource = MetricsSource.preview
     var sensorClip = false           // highlightClip measured on linear RAW data
@@ -113,6 +115,8 @@ final class PhotoAsset: Identifiable {
     var decision: Decision = .undecided
     var userRating: Int? = nil              // 1...5; nil = use the automatic rating
     var location: GeoPoint? = nil           // user-assigned; overrides embeddedLocation
+    var snapshots: [EditSnapshot] = []
+    var defaultLookDone = false       // the camera's default look was applied once (not re-applied if removed)
     var adjustments = Adjustments()
     var faceNames: [String: String] = [:]   // FaceRegion.key → person name
     /// Each file's metadata before Apixa first wrote to it (file name → values), so undo can restore it.
@@ -168,6 +172,8 @@ final class PhotoAsset: Identifiable {
         shadowClip = r.shadowClip
         faceQuality = r.faceQuality
         faceSharpness = r.faceSharpness
+        eyesOpen = r.eyesOpen
+        labels = r.labels ?? []
         aesthetic = r.aesthetic
         metricsSource = r.source
         sensorClip = r.sensorClip
@@ -180,7 +186,7 @@ final class PhotoAsset: Identifiable {
     /// The user-editable part, for undo and persistence.
     var userState: UserState {
         get { UserState(decision: decision, userRating: userRating, location: location, adjustments: adjustments,
-                        faceNames: faceNames, fileBaseline: fileBaseline) }
+                        faceNames: faceNames, fileBaseline: fileBaseline, snapshots: snapshots, defaultLookDone: defaultLookDone) }
         set {
             decision = newValue.decision
             userRating = newValue.userRating
@@ -188,6 +194,8 @@ final class PhotoAsset: Identifiable {
             adjustments = newValue.adjustments
             faceNames = newValue.faceNames
             fileBaseline = newValue.fileBaseline
+            snapshots = newValue.snapshots
+            defaultLookDone = newValue.defaultLookDone
         }
     }
 
@@ -201,14 +209,17 @@ struct UserState: Codable, Equatable {
     var adjustments = Adjustments()
     var faceNames: [String: String] = [:]
     var fileBaseline: [String: MetadataWriter.Previous] = [:]
+    var snapshots: [EditSnapshot] = []
+    var defaultLookDone = false
 
     var isDefault: Bool { self == UserState() }
 
     init(decision: Decision = .undecided, userRating: Int? = nil, location: GeoPoint? = nil,
          adjustments: Adjustments = Adjustments(), faceNames: [String: String] = [:],
-         fileBaseline: [String: MetadataWriter.Previous] = [:]) {
+         fileBaseline: [String: MetadataWriter.Previous] = [:], snapshots: [EditSnapshot] = [], defaultLookDone: Bool = false) {
         self.decision = decision; self.userRating = userRating; self.location = location
         self.adjustments = adjustments; self.faceNames = faceNames; self.fileBaseline = fileBaseline
+        self.snapshots = snapshots; self.defaultLookDone = defaultLookDone
     }
 
     // Tolerant decoding: fields added later default instead of failing the whole library.
@@ -220,7 +231,17 @@ struct UserState: Codable, Equatable {
         adjustments = (try? c.decodeIfPresent(Adjustments.self, forKey: .adjustments)) ?? Adjustments()
         faceNames = (try? c.decodeIfPresent([String: String].self, forKey: .faceNames)) ?? [:]
         fileBaseline = (try? c.decodeIfPresent([String: MetadataWriter.Previous].self, forKey: .fileBaseline)) ?? [:]
+        snapshots = (try? c.decodeIfPresent([EditSnapshot].self, forKey: .snapshots)) ?? []
+        defaultLookDone = (try? c.decodeIfPresent(Bool.self, forKey: .defaultLookDone)) ?? false
     }
+}
+
+/// A saved version of a photo's edits (e.g. "Colour" and "B&W"), to switch between.
+struct EditSnapshot: Codable, Hashable, Identifiable, Sendable {
+    var id = UUID()
+    var name: String
+    var adjustments: Adjustments
+    var date = Date()
 }
 
 struct PhotoStack: Identifiable {

@@ -16,7 +16,38 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Apixa "$APP/Contents/MacOS/Apixa"
 cp Info.plist "$APP/Contents/Info.plist"
 cp .build/ApixaKernels.metallib "$APP/Contents/Resources/"
-codesign --force --deep --sign - "$APP" >/dev/null
+# Signing. Releases are signed with Apixa's self-signed certificate so macOS keeps the app's
+# permissions across updates and the updater can check a download came from the same signer.
+#   SIGN_P12 + SIGN_P12_PASSWORD  the .p12 certificate (what CI uses); imported into a temporary keychain.
+#   SIGN_IDENTITY                 an identity already in your keychain.
+#   neither                       ad-hoc signature (local builds).
+IDENTITY="${SIGN_IDENTITY:--}"
+KEYCHAIN=""
+if [ -n "${SIGN_P12:-}" ]; then
+    KEYCHAIN="$(mktemp -d)/apixa-signing.keychain-db"
+    KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+    security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+    security set-keychain-settings -lut 900 "$KEYCHAIN"
+    security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+    security import "$SIGN_P12" -k "$KEYCHAIN" -P "$SIGN_P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+    security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+    # codesign only finds identities in keychains on the search list, so add ours (and restore the list on exit).
+    OLD_KEYCHAINS="$(security list-keychains -d user | tr -d '"')"
+    # shellcheck disable=SC2086
+    security list-keychains -d user -s "$KEYCHAIN" $OLD_KEYCHAINS
+    # shellcheck disable=SC2086
+    trap 'security list-keychains -d user -s $OLD_KEYCHAINS; security delete-keychain "$KEYCHAIN" 2>/dev/null || true' EXIT
+    # A self-signed certificate is not trusted, so find it by hash instead of `find-identity -v`.
+    IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '/\)/ {print $2; exit}')"
+    if [ -z "$IDENTITY" ]; then
+        echo "error: no code-signing identity found in $SIGN_P12" >&2
+        exit 1
+    fi
+    echo "Signing with $IDENTITY"
+fi
+codesign --force --timestamp=none ${KEYCHAIN:+--keychain "$KEYCHAIN"} --sign "$IDENTITY" "$APP" >/dev/null
+codesign --verify --strict "$APP"
+codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => /Designated requirement: /p'
 
 echo ""
 echo "✅ Built: $(pwd)/$APP"

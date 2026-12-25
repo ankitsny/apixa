@@ -24,12 +24,15 @@ struct ApixaApp: App {
         case "looks": store.switchMode(.looks)
         case "lookdetail": store.switchMode(.looks); store.lookFocus = LookRecipe.presets.first { $0.base == .FL }
         case "map": store.switchMode(.map)
+        case "export": store.showSaveCopy = true
+        case "cull": store.showCull = true
         default: store.inspectorTab = .rate
         }
         // Optional 4th argument: render the window to a PNG (works with the display asleep) and quit.
         guard i + 3 < a.count else { return }
         try? await Task.sleep(for: .seconds(a[i + 2].hasPrefix("look") ? 14 : 5))
-        if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        // A sheet (export, cull) if one is open, else the main window.
+        if let w = NSApp.windows.first(where: { $0.isSheet && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
            let v = w.contentView?.superview ?? w.contentView,
            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
             v.cacheDisplay(in: v.bounds, to: rep)
@@ -43,14 +46,21 @@ struct ApixaApp: App {
             ContentView()
                 .environment(store)
                 .frame(minWidth: 1100, minHeight: 680)
-                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    NSApp.activate(ignoringOtherApps: true)
+                    if LibraryStore.persistSettings { Updater.shared.checkIfDue() }
+                }
                 .task { await uiDemo() }
         }
         .commands {
             // Single-key shortcuts must not fire while typing in a sheet (e.g. a place search).
-            let typing = store.showGeotag || store.showSaveCopy || store.showSidecars || store.isEditingText
+            let typing = store.showGeotag || store.showSaveCopy || store.showSidecars || store.showCull || store.isEditingText
             let noPhoto = store.selectedAsset == nil
 
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await Updater.shared.check(manual: true) } }
+                    .disabled(Updater.shared.busy)
+            }
             CommandGroup(after: .newItem) {
                 Button("Open Folder…") { store.chooseFolder() }
                     .keyboardShortcut("o")
@@ -173,8 +183,9 @@ struct ApixaApp: App {
                 Group {
                     Button("Keep Best in This Stack") { store.keepBestInSelectedStack() }
                         .keyboardShortcut("b", modifiers: [])
-                    Button("Keep Best in All Stacks…") { store.showAutoPickConfirm = true }
-                        .disabled(store.stacks.isEmpty)
+                    Button("First Cull…") { store.showCull = true }
+                        .keyboardShortcut("k", modifiers: [.command, .shift])
+                        .disabled(store.assets.isEmpty)
                     Button("Clear All Marks") { store.clearAllMarks() }
                     Divider()
                     Button(store.previewRaw ? "Show JPEG" : "Show RAW") { store.togglePreviewRaw() }

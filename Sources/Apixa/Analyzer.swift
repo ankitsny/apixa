@@ -37,6 +37,8 @@ struct AnalysisResult: @unchecked Sendable {
     var shadowClip = 0.0
     var faceQuality: Double?
     var faceSharpness: Double?
+    var eyesOpen: Double?           // least-open eye among the main faces (height/width of the eye outline)
+    var labels: [String]?           // what's in the picture (Vision classification), for search
     var aesthetic: Double?
     var faces: [FaceRegion] = []
     var info: ShotInfo?
@@ -142,7 +144,9 @@ enum Analyzer {
         let fp = VNGenerateImageFeaturePrintRequest()
         fp.revision = VNGenerateImageFeaturePrintRequestRevision2
         let face = VNDetectFaceCaptureQualityRequest()
-        try? handler.perform([fp, face])
+        let classify = VNClassifyImageRequest()
+        try? handler.perform([fp, face, classify])
+        r.labels = labels(classify.results)
         r.featurePrint = fp.results?.first
         let faces = face.results ?? []
         r.faces = faces.map { FaceRegion(rect: $0.boundingBox, quality: $0.faceCaptureQuality.map(Double.init)) }
@@ -150,6 +154,7 @@ enum Analyzer {
             r.faceQuality = Double(q)
         }
         r.faceSharpness = faceSharpness(img, r.faces.map(\.rect))
+        r.eyesOpen = eyeOpenness(img, r.faces.map(\.rect))
         return r
     }
 
@@ -207,6 +212,52 @@ enum Analyzer {
         // Small faces were upscaled to 160 px, which softens them; scale the result back so they aren't punished.
         let up = max(1, Double(side) / Double(min(r.width, r.height)))
         return (s2 / n - (s / n) * (s / n)) * up * up
+    }
+
+    /// How open the eyes are on the photo's main faces: the smallest eye-outline height/width ratio among faces
+    /// at least 70% as wide as the largest one and big enough to measure (open ≈ 0.3–0.6, squint ≈ 0.2,
+    /// lids closed or lowered ≲ 0.13). nil = no face big enough.
+    /// nil = no face big enough.
+    static func eyeOpenness(_ img: CGImage, _ faces: [CGRect]) -> Double? { eyeOpennessDetail(img, faces)?.value }
+
+    /// Same, plus the face it came from.
+    static func eyeOpennessDetail(_ img: CGImage, _ faces: [CGRect]) -> (value: Double, face: CGRect)? {
+        let W = Double(img.width), H = Double(img.height)
+        guard let biggest = faces.map({ $0.width * W }).max() else { return nil }
+        // The subject and anyone about as prominent; small background faces don't decide.
+        let main = faces.filter { $0.width * W >= max(56, biggest * 0.7) }
+        guard !main.isEmpty else { return nil }
+        let req = VNDetectFaceLandmarksRequest()
+        req.inputFaceObservations = main.map { VNFaceObservation(boundingBox: $0) }
+        try? VNImageRequestHandler(cgImage: img, options: [:]).perform([req])
+        var least: (value: Double, face: CGRect)?
+        for obs in req.results ?? [] {
+            guard let lm = obs.landmarks else { continue }
+            let fw = obs.boundingBox.width * W, fh = obs.boundingBox.height * H
+            var eyes: [Double] = []
+            for region in [lm.leftEye, lm.rightEye].compactMap({ $0 }) where region.pointCount >= 6 {
+                let pts = region.normalizedPoints.map { (Double($0.x) * fw, Double($0.y) * fh) }
+                let xs = pts.map(\.0), ys = pts.map(\.1)
+                let w = xs.max()! - xs.min()!, h = ys.max()! - ys.min()!
+                if w > 4 { eyes.append(h / w) }
+            }
+            // Both eyes must be shut for a blink (one narrow eye is often a wink, a squint or a profile).
+            if let open = eyes.max(), open < (least?.value ?? .infinity) { least = (open, obs.boundingBox) }
+        }
+        return least
+    }
+
+    /// Search terms from Vision's classifier: confident labels, readable ("birthday_cake" → "birthday cake").
+    static func labels(_ obs: [VNClassificationObservation]?) -> [String] {
+        (obs ?? []).filter { $0.confidence >= 0.3 }.prefix(16).map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
+    }
+
+    /// For cached analyses made before face sharpness / eye openness / labels existed: measure from the display image only.
+    static func extras(displayURL: URL, isRaw: Bool, faces: [CGRect]) -> (sharpness: Double?, eyes: Double?, labels: [String]?) {
+        guard let img = loadImage(displayURL, maxPixel: 1600, isRaw: isRaw) else { return (nil, nil, nil) }
+        let classify = VNClassifyImageRequest()
+        try? VNImageRequestHandler(cgImage: img, options: [:]).perform([classify])
+        return (faces.isEmpty ? nil : faceSharpness(img, faces), faces.isEmpty ? nil : eyeOpenness(img, faces), labels(classify.results))
     }
 
     /// For cached analyses made before face sharpness existed: measure it from the display image only.

@@ -22,6 +22,7 @@ struct ContentView: View {
         .toolbarVisibility(store.isFullScreen ? .hidden : .automatic, for: .windowToolbar)
         .sheet(isPresented: $store.showGeotag) { GeotagSheet().environment(store) }
         .sheet(isPresented: $store.showSaveCopy) { SaveCopySheet().environment(store) }
+        .sheet(isPresented: $store.showCull) { CullSheet().environment(store) }
         .sheet(isPresented: $store.showSidecars) { SidecarSheet().environment(store) }
         .confirmationDialog("Move \(store.rejectFileCount) file(s) to the Trash?", isPresented: $showTrashConfirm) {
             Button("Move to Trash", role: .destructive) { store.trashRejects() }
@@ -162,6 +163,7 @@ struct SettingsView: View {
     @AppStorage(PanelWidth.sidebar.key) private var sidebarWidth = PanelWidth.sidebar.default
     @AppStorage(PanelWidth.photo.key) private var photoPanelWidth = PanelWidth.photo.default
     @AppStorage(PanelWidth.looks.key) private var looksPanelWidth = PanelWidth.looks.default
+    @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
 
     private func widthRow(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         LabeledContent(title) {
@@ -226,6 +228,15 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $autoCheckUpdates)
+                HStack {
+                    Text("Version \(Updater.currentVersion)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check Now") { Task { await Updater.shared.check(manual: true) } }
+                        .disabled(Updater.shared.busy)
+                }
+            }
             Section("Analysis") {
                 Toggle("Accurate RAW analysis", isOn: $store.accurateRaw)
                     .disabled(store.isScanning)
@@ -266,6 +277,9 @@ struct SettingsView: View {
 
     private var looks: some View {
         Form {
+            Section("New photos") {
+                DefaultLookSettings()
+            }
             Section("Learn from your camera") {
                 Text("Apixa learns Sony's Creative Looks from your own RAW+JPEG shots: the camera records which look made each JPEG, so Apixa fits each look and checks it on shots it didn't learn from. Folders without such shots change nothing, and a look you've already learned is only replaced by one learned from at least as many shots.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -349,7 +363,7 @@ struct SidebarView: View {
         List(store.visibleStacks, selection: $store.selectedStackIDs) { stack in
             StackRow(stack: stack).tag(stack.id)
         }
-        .searchable(text: $store.searchText, placement: .sidebar, prompt: "People, places, file names")
+        .searchable(text: $store.searchText, placement: .sidebar, prompt: "People, places, things, file names")
         .searchSuggestions {
             ForEach(store.people.prefix(8), id: \.name) { p in
                 Label("\(p.name)  ·  \(p.count)", systemImage: "person.crop.circle").searchCompletion(p.name)
@@ -1368,6 +1382,8 @@ struct AdjustPanel: View {
                     .fixedSize()
                 }
 
+                VersionsRow(asset: asset)
+                Divider()
                 if let look = asset.adjustments.look {
                     HStack {
                         Label(look.name, systemImage: "camera.filters").font(.callout)

@@ -513,6 +513,9 @@ enum Develop {
         var quality = 0.92
         var maxPixel: Int? = nil
         var includeLocation = true
+        /// JPEG/HEIC: add an HDR gain map, so HDR screens (iPhone, Mac, Instagram, browsers) show the
+        /// highlights above white; everywhere else it's the normal picture.
+        var hdr = false
     }
 
     /// Renders and writes a new file. Refuses to write over any existing file (originals included).
@@ -524,6 +527,10 @@ enum Develop {
             throw CocoaError(.fileReadCorruptFile)
         }
         let source = (useRaw ? raw : jpeg) ?? jpeg ?? raw
+        let hdrBox: ImageBox? = options.hdr && options.format != .tiff
+            ? ImageBox(image: await renderScaled(raw: raw, jpeg: jpeg, useRaw: useRaw, adjustments: adjustments,
+                                                 maxPixel: options.maxPixel, draft: false, hdr: true)?.image)
+            : nil
         let ok = await Blocking.run { () -> Bool in
             var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: options.quality]
             if let source, let src = CGImageSourceCreateWithURL(source as CFURL, nil),
@@ -545,6 +552,25 @@ enum Develop {
             if var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
                 tiff[kCGImagePropertyTIFFOrientation] = 1
                 props[kCGImagePropertyTIFFDictionary] = tiff
+            }
+            if let hdrCG = hdrBox?.image, hdrCG.width == cg.width, hdrCG.height == cg.height {
+                // SDR picture + gain map in one file (ISO 21496-1 / Apple adaptive HDR), metadata kept.
+                let sdr = CIImage(cgImage: cg, options: [.properties: props])
+                let hdr = CIImage(cgImage: hdrCG)
+                let o: [CIImageRepresentationOption: Any] = [
+                    .hdrImage: hdr,
+                    CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): options.quality,
+                ]
+                let ctx = RAWDecoder.context
+                do {
+                    switch options.format {
+                    case .heic: try ctx.writeHEIFRepresentation(of: sdr, to: dest, format: .RGBA8, colorSpace: displayP3, options: o)
+                    default: try ctx.writeJPEGRepresentation(of: sdr, to: dest, colorSpace: displayP3, options: o)
+                    }
+                    return true
+                } catch {
+                    try? FileManager.default.trashItem(at: dest, resultingItemURL: nil)   // our own partial file only
+                }
             }
             guard let d = CGImageDestinationCreateWithURL(dest as CFURL, options.format.type.identifier as CFString, 1, nil)
             else { return false }
