@@ -21,11 +21,30 @@ struct ApixaApp: App {
         switch a[i + 2] {
         case "adjust": store.inspectorTab = .adjust
         case "info": store.inspectorTab = .info
+        case "masks": store.inspectorTab = .masks
+        case "erase": store.inspectorTab = .erase
+        case "history": store.inspectorTab = .history
         case "looks": store.switchMode(.looks)
         case "lookdetail": store.switchMode(.looks); store.lookFocus = LookRecipe.presets.first { $0.base == .FL }
         case "map": store.switchMode(.map)
         case "export": store.showSaveCopy = true
         case "cull": store.showCull = true
+        case "retouch", "retouch-erase", "retouch-overlay":
+            // Demo masks on the selected photo (use a scratch copy of a folder: these edits are saved).
+            store.inspectorTab = a[i + 2] == "retouch-erase" ? .erase : .masks
+            if let asset = store.selectedAsset {
+                if a[i + 2] == "retouch-erase" {
+                    store.addErase(asset, .person(nil))
+                } else {
+                    await store.applyPreset(.brightenSubject, to: [asset])
+                    store.addMask(asset, .linear(LinearShape(start: NPoint(0.5, 0.0), end: NPoint(0.5, 0.45))), name: "Sky")
+                    if let m = asset.adjustments.masks.last {
+                        store.selectedMaskID = m.id
+                        store.updateMask(asset, m.id, "Sky") { $0.adjust.exposure = -0.6; $0.adjust.temperature = 600 }
+                    }
+                    if a[i + 2] == "retouch-overlay" { store.showMaskOverlay = true }
+                }
+            }
         default: store.inspectorTab = .rate
         }
         // Optional 4th argument: render the window to a PNG (works with the display asleep) and quit.
@@ -198,6 +217,15 @@ struct ApixaApp: App {
                     }
                     .keyboardShortcut("c", modifiers: [])
                     .disabled(noPhoto || store.isFullScreen)
+                    Button("Masks") { store.inspectorTab = .masks; store.showInspector = true }
+                        .keyboardShortcut("m", modifiers: [])
+                        .disabled(noPhoto || store.isFullScreen || store.cropMode)
+                    Button("Magic Eraser") { store.inspectorTab = .erase; store.showInspector = true }
+                        .keyboardShortcut("e", modifiers: [])
+                        .disabled(noPhoto || store.isFullScreen || store.cropMode)
+                    Button(store.showMaskOverlay ? "Hide Mask Overlay" : "Show Mask Overlay") { store.showMaskOverlay.toggle() }
+                        .keyboardShortcut("o", modifiers: [])
+                        .disabled(noPhoto || store.cropMode)
                 }
                 .disabled(typing)
             }

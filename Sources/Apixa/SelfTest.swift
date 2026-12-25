@@ -11,6 +11,7 @@ import CoreImage
 enum SelfTest {
     static func runIfRequested() {
         let args = CommandLine.arguments
+        if RetouchTest.runIfRequested() { return }
 
         if let i = args.firstIndex(of: "--developtest"), i + 2 < args.count {
             return developTest(URL(fileURLWithPath: args[i + 1]), out: URL(fileURLWithPath: args[i + 2]))

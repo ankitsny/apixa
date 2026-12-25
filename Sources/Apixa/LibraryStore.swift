@@ -46,6 +46,12 @@ final class LibraryStore {
     var showCull = false
     var showSidecars = false
     var cropMode = false
+    /// Masks & Magic Eraser: the on-canvas tool in use (nil = normal viewing). Logic in MaskEditing.swift.
+    var retouch: RetouchSession?
+    var selectedMaskID: UUID?
+    var selectedEraseID: UUID?
+    /// O: tint what the selected mask or erase covers.
+    var showMaskOverlay = false
     var mainMode = MainMode.photo
     var lookFocus: LookRecipe? = nil
     /// Looks grid: the group chip in view ("All" or a section id) and the search text.
@@ -95,7 +101,7 @@ final class LibraryStore {
 
     /// Self-test runs never change the user's saved preferences.
     static let persistSettings = !CommandLine.arguments.contains {
-        ["--selftest", "--developtest", "--statetest", "--trashtest", "--metatest", "--perftest", "--stackdump", "--facedump", "--looktest", "--importlooks", "--darktest", "--nrtest", "--lookcompare", "--uidemo", "--measuretest", "--scopetest", "--autoundo", "--autotest", "--auditdump", "--sonyfit", "--refexport", "--refcompare", "--lookfit", "--camfit", "--handcheck", "--matchtest", "--basecheck", "--rendertiff", "--chartfit", "--hdrtest", "--hdrexport", "--eyedump", "--cullplan", "--updatetest"].contains($0)
+        ["--selftest", "--developtest", "--statetest", "--trashtest", "--metatest", "--perftest", "--stackdump", "--facedump", "--looktest", "--importlooks", "--darktest", "--nrtest", "--lookcompare", "--uidemo", "--measuretest", "--scopetest", "--autoundo", "--autotest", "--auditdump", "--sonyfit", "--refexport", "--refcompare", "--lookfit", "--camfit", "--handcheck", "--matchtest", "--basecheck", "--rendertiff", "--chartfit", "--hdrtest", "--hdrexport", "--eyedump", "--cullplan", "--updatetest", "--installmodel", "--retouchtest", "--filltest"].contains($0)
     }
 
     private static func pref(_ key: String, _ def: Double) -> Double {
@@ -546,10 +552,16 @@ final class LibraryStore {
     }
 
     func pasteAdjustments(_ adj: Adjustments, to targets: [PhotoAsset]) {
-        change(targets, name: "Paste Edits") { $0.adjustments = adj }
+        // Erases belong to the photo they were made on; each target keeps its own.
+        // Masks come along: AI masks find the subject, people or object again on every photo.
+        change(targets, name: "Paste Edits") { t in
+            var new = adj
+            new.erases = t.adjustments.erases
+            t.adjustments = new
+        }
     }
 
-    @ObservationIgnored var copiedAdjustments: Adjustments?
+    var copiedAdjustments: Adjustments?
 
     // MARK: Crop tool
 
@@ -596,6 +608,15 @@ final class LibraryStore {
 
     var undoTitle: String? { undoStack.last?.name }
     var redoTitle: String? { redoStack.last?.name }
+    /// Step names, most recent first (the History list).
+    var undoNames: [String] { undoStack.reversed().map(\.name) }
+    var redoNames: [String] { redoStack.map(\.name) }   // furthest first
+
+    /// Undo (positive) or redo (negative) several steps, for jumping in History.
+    func step(_ n: Int) {
+        if n > 0 { for _ in 0..<n where undoTitle != nil { undo() } }
+        if n < 0 { for _ in 0..<(-n) where redoTitle != nil { redo() } }
+    }
 
     func change(_ targets: [PhotoAsset], name: String, _ mutate: (PhotoAsset) -> Void) {
         var diff: [UserChange] = []

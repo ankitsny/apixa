@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(LibraryStore.self) private var store
     @ViewState private var showTrashConfirm = false
     @AppStorage(PanelWidth.sidebar.key) private var sidebarWidth = PanelWidth.sidebar.default
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark.rawValue
 
     var body: some View {
         @Bindable var store = store
@@ -19,6 +20,7 @@ struct ContentView: View {
                 library
             }
         }
+        .preferredColorScheme(Appearance(rawValue: appearance)?.scheme ?? .dark)
         .toolbarVisibility(store.isFullScreen ? .hidden : .automatic, for: .windowToolbar)
         .sheet(isPresented: $store.showGeotag) { GeotagSheet().environment(store) }
         .sheet(isPresented: $store.showSaveCopy) { SaveCopySheet().environment(store) }
@@ -148,6 +150,16 @@ struct WelcomeView: View {
 
 // MARK: - Settings window (⌘,)
 
+/// Window theme. Dark by default: photos read best on a dark surround.
+enum Appearance: String, CaseIterable, Identifiable {
+    case dark = "Dark", light = "Light", system = "Match System"
+    static let key = "appearance"
+    var id: String { rawValue }
+    var scheme: ColorScheme? {
+        switch self { case .dark: .dark; case .light: .light; case .system: nil }
+    }
+}
+
 /// Panel widths shared by the panels themselves (drag to resize) and Settings ▸ Layout.
 enum PanelWidth {
     static let sidebar = (key: "sidebarWidth", default: 270.0, range: 200.0...480.0)
@@ -164,6 +176,7 @@ struct SettingsView: View {
     @AppStorage(PanelWidth.photo.key) private var photoPanelWidth = PanelWidth.photo.default
     @AppStorage(PanelWidth.looks.key) private var looksPanelWidth = PanelWidth.looks.default
     @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark.rawValue
 
     private func widthRow(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         LabeledContent(title) {
@@ -180,6 +193,7 @@ struct SettingsView: View {
             Tab("Files", systemImage: "doc.badge.gearshape") { files }
             Tab("Looks", systemImage: "camera.filters") { looks }
             Tab("Layout", systemImage: "sidebar.squares.right") { layout }
+            Tab("AI", systemImage: "sparkles") { AISettings() }
         }
         .frame(width: 540)
         .frame(minHeight: 420)
@@ -187,6 +201,12 @@ struct SettingsView: View {
 
     private var layout: some View {
         Form {
+            Section("Theme") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            }
             Section("Panel widths") {
                 widthRow("Left sidebar", $sidebarWidth, PanelWidth.sidebar.range)
                 widthRow("Right panel · Photo", $photoPanelWidth, PanelWidth.photo.range)
@@ -462,28 +482,30 @@ struct StackDetailView: View {
         @Bindable var store = store
         let current = store.selectedAsset ?? stack.cover
         VStack(spacing: 0) {
-            TrailingPanelLayout(key: PanelWidth.photo.key, defaultWidth: PanelWidth.photo.default, minWidth: PanelWidth.photo.range.lowerBound, maxWidth: PanelWidth.photo.range.upperBound, show: store.showInspector) {
-                VStack(spacing: 0) {
-                    PreviewBar(asset: current)
-                    Divider()
-                    PreviewView(asset: current, chrome: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } panel: {
-                VStack(spacing: 0) {
-                    Picker("Inspector", selection: $store.inspectorTab) {
-                        ForEach(InspectorTab.allCases) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 0) {
+                TrailingPanelLayout(key: PanelWidth.photo.key, defaultWidth: PanelWidth.photo.default, minWidth: PanelWidth.photo.range.lowerBound, maxWidth: PanelWidth.photo.range.upperBound, show: store.showInspector) {
+                    VStack(spacing: 0) {
+                        PreviewBar(asset: current)
+                        Divider()
+                        PreviewView(asset: current, chrome: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Divider()
+                        ActionBar(asset: current)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padding(12)
-                    Divider()
-                    switch store.inspectorTab {
-                    case .rate: MetricsPanel(asset: current, stack: stack)
-                    case .adjust: AdjustPanel(asset: current)
-                    case .info: InfoPanel(asset: current)
+                } panel: {
+                    VStack(spacing: 0) {
+                        PanelHeader(tab: store.inspectorTab)
+                        Divider()
+                        switch store.inspectorTab {
+                        case .rate: MetricsPanel(asset: current, stack: stack)
+                        case .adjust: AdjustPanel(asset: current)
+                        case .masks, .erase, .history: RetouchPanel(asset: current, section: store.inspectorTab)
+                        case .info: InfoPanel(asset: current)
+                        }
                     }
                 }
+                Divider()
+                ToolRail()
             }
             // A single shot has nothing to step through, so the strip only appears for stacks.
             if store.showStrip && stack.members.count > 1 {
@@ -511,9 +533,12 @@ struct PreviewView: View {
         let full: Bool
         let crop: Bool
         var hdr = false
+        var overlay: Develop.Overlay? = nil
     }
 
     @ViewState private var rendered: CGImage?
+    /// The decoded photo's size (before straighten/crop), for mapping canvas clicks to mask coordinates.
+    @ViewState private var sourceSize: CGSize = .zero
     @ViewState private var image: NSImage?
     @ViewState private var before: NSImage?
     @ViewState private var beforeKey: LoadKey?
@@ -541,7 +566,8 @@ struct PreviewView: View {
         let previewScale = Double(baseMaxPixel) / originalLongSide
         let full = !store.cropMode && (store.zoom.scale ?? 0) > previewScale * 1.05
         return LoadKey(id: asset.id, raw: asset.isRawOnly || (asset.isPair && store.previewRaw), adj: adj,
-                       full: full, crop: store.cropMode, hdr: hdrOn)
+                       full: full && store.retouch == nil, crop: store.cropMode, hdr: hdrOn,
+                       overlay: chrome && !store.cropMode ? store.overlayTarget : nil)
     }
 
     /// The "before" image: no edits, but the same crop/straighten so the two line up.
@@ -574,6 +600,8 @@ struct PreviewView: View {
             if let img = (loadedKey?.id == asset.id ? image : nil) ?? asset.thumbnail {
                 if store.cropMode && chrome {
                     CropCanvas(image: img, asset: asset)
+                } else if store.retouch != nil && chrome && sourceSize != .zero {
+                    RetouchCanvas(image: img, asset: asset, sourceSize: sourceSize, rendered: rendered)
                 } else if comparing, let b = (beforeKey?.id == asset.id ? before : nil) {
                     compareView(before: b, after: img, bg: bg)
                 } else {
@@ -682,7 +710,8 @@ struct PreviewView: View {
         // Slider drags: instant approximate render from the cached decode, then exact when idle.
         if editing {
             if let r = await Develop.renderScaled(raw: raw, jpeg: jpeg, useRaw: k.raw, adjustments: k.adj,
-                                                  maxPixel: px, draft: false, applyCrop: !k.crop, interactive: true, hdr: k.hdr),
+                                                  maxPixel: px, draft: false, applyCrop: !k.crop, interactive: true, hdr: k.hdr,
+                                                  overlay: k.overlay),
                !Task.isCancelled {
                 show(r, k, label)
             }
@@ -692,7 +721,8 @@ struct PreviewView: View {
         // (No quick draft first for a new photo: a RAW 9 draft decode costs nearly as much as the real
         // one (~400 vs ~450 ms), so it only doubled the wait. The thumbnail shows meanwhile.)
         if let r = await Develop.renderScaled(raw: raw, jpeg: jpeg, useRaw: k.raw, adjustments: k.adj,
-                                              maxPixel: px, draft: false, applyCrop: !k.crop, hdr: k.hdr), !Task.isCancelled {
+                                              maxPixel: px, draft: false, applyCrop: !k.crop, hdr: k.hdr,
+                                              overlay: k.overlay), !Task.isCancelled {
             show(r, k, label + (k.full ? " · full res" : ""))
             if chrome && !k.full {
                 let box = ImageBox(image: r.image)
@@ -701,7 +731,7 @@ struct PreviewView: View {
             }
             // Idle on this photo: render full resolution in the background so a zoom doesn't wait for it.
             let fk = LoadKey(id: k.id, raw: k.raw, adj: k.adj, full: true, crop: false, hdr: k.hdr)
-            if chrome && !k.full && !k.crop && prefetched?.key != fk {
+            if chrome && !k.full && !k.crop && k.overlay == nil && store.retouch == nil && prefetched?.key != fk {
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled else { return }
                 if let f = await Develop.renderScaled(raw: raw, jpeg: jpeg, useRaw: k.raw, adjustments: k.adj,
@@ -738,6 +768,7 @@ struct PreviewView: View {
         rendered = cg
         if !store.showClipping { image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)) }
         originalSize = CGSize(width: Double(cg.width) / r.scale, height: Double(cg.height) / r.scale)
+        sourceSize = r.sourceSize
         sourceLabel = label + (HDR.isHDR(cg) ? " · HDR" : "")
         loadedKey = k
     }
@@ -1415,6 +1446,8 @@ struct AdjustPanel: View {
                         HStack {
                             Button { store.beginCrop() } label: { Label("Crop…", systemImage: "crop") }
                                 .help("Crop and straighten (C)")
+                            Button { Task { await store.autoStraighten(asset) } } label: { Label("Level", systemImage: "level") }
+                                .help("Straighten to the horizon automatically")
                             Spacer()
                             if asset.adjustments.crop != nil || asset.adjustments.angle != 0 {
                                 Text("Cropped" + (asset.adjustments.angle != 0 ? String(format: ", %+.1f°", asset.adjustments.angle) : ""))
@@ -2323,9 +2356,6 @@ struct PreviewBar: View {
             Toggle(isOn: $store.showStrip) { Image(systemName: "rectangle.bottomthird.inset.filled") }
                 .toggleStyle(.button)
                 .help(store.showStrip ? "Hide the strip below (⌥⌘B)" : "Show the strip below (⌥⌘B)")
-            Toggle(isOn: $store.showInspector) { Image(systemName: "sidebar.right") }
-                .toggleStyle(.button)
-                .help(store.showInspector ? "Hide the right panel (⌥⌘I)" : "Show the right panel (⌥⌘I)")
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
@@ -2442,5 +2472,106 @@ struct ResizeGrip: View {
                 .onEnded { _ in start = nil })
             .onTapGesture(count: 2) { height = defaultHeight }
             .help("Drag to resize · double-click to reset")
+    }
+}
+
+// MARK: - Tool rail, panel header, action bar
+
+/// Big labelled icons down the right edge. Click a tool to open its panel; click it again to hide the panel.
+struct ToolRail: View {
+    @Environment(LibraryStore.self) private var store
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(InspectorTab.allCases) { tab in
+                let on = store.showInspector && store.inspectorTab == tab
+                Button {
+                    if on { store.showInspector = false } else { store.inspectorTab = tab; store.showInspector = true }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.symbol).font(.system(size: 19, weight: .medium))
+                        Text(tab.rawValue).font(.system(size: 10, weight: .semibold))
+                    }
+                    .frame(width: 58, height: 52)
+                    .foregroundStyle(on ? Color.white : Color.secondary)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.accentColor : Color.clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.cropMode && tab != .adjust)
+                .help(tab.help)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 5)
+        .frame(width: 68)
+        .background(.bar)
+    }
+}
+
+/// What this panel is for, in one line, so nobody has to guess.
+struct PanelHeader: View {
+    let tab: InspectorTab
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: tab.symbol).font(.title2).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tab.rawValue).font(.title3.bold())
+                Text(tab.help).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+/// The everyday actions, big and labelled, under the photo: undo, reject, stars, keep, copy and paste edits.
+struct ActionBar: View {
+    @Environment(LibraryStore.self) private var store
+    let asset: PhotoAsset
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { store.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(store.undoNames.isEmpty)
+                .help(store.undoNames.first.map { "Undo \($0) (⌘Z)" } ?? "Nothing to undo")
+            Button { store.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(store.redoNames.isEmpty)
+                .help(store.redoNames.first.map { "Redo \($0) (⇧⌘Z)" } ?? "Nothing to redo")
+            Spacer()
+            decision(.reject, "Reject", "xmark", .red, key: "X")
+            RatingControl(asset: asset).padding(.horizontal, 6)
+            decision(.keep, "Keep", "checkmark", .green, key: "P")
+            Spacer()
+            Button { store.copiedAdjustments = asset.adjustments } label: { Label("Copy Edits", systemImage: "doc.on.doc") }
+                .disabled(asset.adjustments.isIdentity)
+                .help("Copy this photo's edits (⌥⌘C)")
+            Button {
+                if let adj = store.copiedAdjustments { store.pasteAdjustments(adj, to: store.selectedGroupAssets.isEmpty ? [asset] : store.selectedGroupAssets) }
+            } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                .disabled(store.copiedAdjustments == nil)
+                .help("Paste copied edits onto the selected photos (⌥⌘V). Undo with ⌘Z.")
+        }
+        .labelStyle(.titleAndIcon)
+        .controlSize(.large)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func decision(_ d: Decision, _ title: String, _ symbol: String, _ color: Color, key: String) -> some View {
+        let on = asset.decision == d
+        return Button { store.toggleDecision(asset, d) } label: {
+            Label(title, systemImage: on ? symbol + ".circle.fill" : symbol + ".circle")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 6)
+        }
+        .tint(color)
+        .buttonStyle(.borderedProminent)
+        .opacity(on ? 1 : 0.55)
+        .help(on ? "Marked \(title.lowercased()). Click again to clear (\(key))" : "Mark as \(title.lowercased()) (\(key))")
     }
 }

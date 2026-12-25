@@ -13,11 +13,37 @@ enum Decision: String, Codable {
     case undecided, keep, reject
 }
 
+/// The tool rail on the right edge. Each tab is a big labelled icon.
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case rate = "Rate"
-    case adjust = "Adjust"
+    case rate = "Pick"
+    case adjust = "Edit"
+    case masks = "Masks"
+    case erase = "Erase"
+    case history = "History"
     case info = "Info"
     var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .rate: "star.circle"
+        case .adjust: "slider.horizontal.3"
+        case .masks: "circle.lefthalf.filled.inverse"
+        case .erase: "eraser"
+        case .history: "clock.arrow.circlepath"
+        case .info: "info.circle"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .rate: "Pick the best shot: keep, reject and rate"
+        case .adjust: "Light, colour, crop and detail"
+        case .masks: "Change only part of the photo: subject, sky, background (M)"
+        case .erase: "Magic Eraser: remove people and things (E)"
+        case .history: "Every change, step back to any point"
+        case .info: "Camera, lens, date and place"
+        }
+    }
 }
 
 enum ViewerBackground: String, CaseIterable, Identifiable {
@@ -318,6 +344,12 @@ struct Adjustments: Hashable, Sendable {
     var look: LookRecipe? = nil   // Creative Look, applied after your edits
     /// Set while Auto is (or was) applied: what Auto set, and what it replaced.
     var auto: AutoEdit? = nil
+    /// Local adjustments, each through its own mask (applied after the global edits, before the look).
+    var masks: [Mask] = []
+    /// Magic Eraser removals, in order (applied to the decoded photo, before any edits).
+    var erases: [EraseOp] = []
+    /// Depth-based background blur.
+    var lensBlur: LensBlur? = nil
 
     var isIdentity: Bool { var c = self; c.auto = nil; return c == Adjustments() }
 
@@ -357,7 +389,8 @@ extension Adjustments: Codable {
     // Every key optional, so libraries saved by older versions keep loading as fields are added.
     private enum K: String, CodingKey {
         case exposure, contrast, highlights, shadows, whites, blacks, toneMapping, temperature, tint,
-             vibrance, saturation, noiseReduction, sharpening, curves, angle, crop, look, strongNoise, colorNoise, auto
+             vibrance, saturation, noiseReduction, sharpening, curves, angle, crop, look, strongNoise, colorNoise, auto,
+             masks, erases, lensBlur
     }
 
     init(from decoder: Decoder) throws {
@@ -372,6 +405,9 @@ extension Adjustments: Codable {
         crop = try? c.decodeIfPresent(CropRect.self, forKey: .crop)
         look = try? c.decodeIfPresent(LookRecipe.self, forKey: .look)
         auto = try? c.decodeIfPresent(AutoEdit.self, forKey: .auto)
+        masks = c.lossy([Mask].self, .masks)
+        erases = c.lossy([EraseOp].self, .erases)
+        lensBlur = try? c.decodeIfPresent(LensBlur.self, forKey: .lensBlur)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -387,5 +423,8 @@ extension Adjustments: Codable {
         if let crop { try c.encode(crop, forKey: .crop) }
         if let look { try c.encode(look, forKey: .look) }
         if let auto { try c.encode(auto, forKey: .auto) }
+        if !masks.isEmpty { try c.encode(masks, forKey: .masks) }
+        if !erases.isEmpty { try c.encode(erases, forKey: .erases) }
+        if let lensBlur { try c.encode(lensBlur, forKey: .lensBlur) }
     }
 }

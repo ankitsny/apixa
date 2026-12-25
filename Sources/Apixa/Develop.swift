@@ -14,6 +14,14 @@ enum Develop {
     struct Rendered: @unchecked Sendable {
         let image: CGImage
         let scale: Double
+        /// The decoded photo's size in original pixels, before straighten and crop (the frame masks live in).
+        var sourceSize: CGSize = .zero
+    }
+
+    /// Tints one mask or erase selection on the preview (the O key).
+    struct Overlay: Hashable, Sendable {
+        enum Target: Hashable, Sendable { case mask(UUID), erase(UUID) }
+        let target: Target
     }
 
     /// `maxPixel: nil` = full resolution. `applyCrop: false` keeps straightening but shows the whole
@@ -74,21 +82,40 @@ enum Develop {
     /// extended-range image tagged with its headroom. Edits and looks are unchanged below white.
     static func renderScaled(raw: URL?, jpeg: URL?, useRaw: Bool, adjustments adj: Adjustments,
                              maxPixel: Int?, draft: Bool, applyCrop: Bool = true, interactive: Bool = false,
-                             hdr: Bool = false) async -> Rendered? {
+                             hdr: Bool = false, overlay: Overlay? = nil) async -> Rendered? {
         if useRaw, let raw { await ResourceGate.shared.prepare(raw) }
         return await Blocking.run {
             renderSync(raw: raw, jpeg: jpeg, useRaw: useRaw, adj: adj, maxPixel: maxPixel, draft: draft,
-                       applyCrop: applyCrop, interactive: interactive, hdr: hdr)
+                       applyCrop: applyCrop, interactive: interactive, hdr: hdr, overlay: overlay)
         }
     }
 
     private static func renderSync(raw: URL?, jpeg: URL?, useRaw: Bool, adj: Adjustments,
                                    maxPixel: Int?, draft: Bool, applyCrop: Bool, interactive: Bool = false,
-                                   hdr: Bool = false) -> Rendered? {
+                                   hdr: Bool = false, overlay: Overlay? = nil) -> Rendered? {
         var image: (CIImage, Double)?
-        if useRaw, let raw { image = cachedRaw(raw, adj: adj, maxPixel: maxPixel, draft: draft, interactive: interactive, hdr: hdr) }
-        if image == nil, let src = jpeg ?? raw { image = jpegImage(src, adj: adj, maxPixel: maxPixel, hdr: hdr) }
-        guard var (img, scale) = image else { return nil }
+        var source: MaskSource?
+        if useRaw, let raw {
+            image = cachedRaw(raw, adj: adj, maxPixel: maxPixel, draft: draft, interactive: interactive, hdr: hdr)
+            if image != nil { source = MaskSource(url: raw, raw: true) }
+        }
+        if image == nil, let src = jpeg ?? raw {
+            image = jpegImage(src, adj: adj, maxPixel: maxPixel, hdr: hdr)
+            source = MaskSource(url: src, raw: false)
+        }
+        guard var (img, scale) = image, let source else { return nil }
+        scale = scale > 0 ? scale : 1
+        let sourceSize = CGSize(width: img.extent.width / scale, height: img.extent.height / scale)
+        // Retouching works on the decoded photo, so every edit after it applies to the fill too.
+        var erased: CIImage?
+        if !adj.erases.isEmpty {
+            erased = Eraser.erasedArea(adj.erases, source: source, basis: img, allowCompute: !interactive)
+            let stage = "\(RawStage(adj))|\(Int(img.extent.width))x\(Int(img.extent.height))|\(hdr)|\(draft)"
+            img = Eraser.apply(img, adj.erases, source: source, stage: stage, interactive: interactive)
+        }
+        if let blur = adj.lensBlur, blur.enabled, blur.amount > 0 {
+            img = LensBlurRenderer.apply(img, blur, source: source, allowCompute: !interactive, erased: erased)
+        }
         // HDR: edits and looks run on the SDR part (clipped at white, exactly what SDR shows); the
         // highlights' extra brightness is multiplied back afterwards as a gain, like an HDR gain map.
         var hdrParts: (sdr: CIImage, hdr: CIImage)?
@@ -97,17 +124,19 @@ enum Develop {
             // A Picture Profile stands in for the camera; your edits go on top of it.
             img = ProfileEngine.apply(img, profile)
             img = common(img, adj)
+            img = MaskRenderer.applyMasks(img, adj.masks, source: source, allowCompute: !interactive, erased: erased)
         } else {
             img = common(img, adj)
+            img = MaskRenderer.applyMasks(img, adj.masks, source: source, allowCompute: !interactive, erased: erased)
             if let look = adj.look { img = LookEngine.apply(img, look, isRaw: useRaw && raw != nil) }
         }
         if let hdrParts { img = HDR.restore(img, hdr: hdrParts.hdr, sdr: hdrParts.sdr) }
+        if let overlay { img = MaskRenderer.overlay(img, overlay, adj, source: source, allowCompute: !interactive, erased: erased) }
         img = geometry(img, adj, applyCrop: applyCrop)
-        scale = scale > 0 ? scale : 1
-        if hdr, let cg = HDR.makeImage(img) { return Rendered(image: cg, scale: scale) }
+        if hdr, let cg = HDR.makeImage(img) { return Rendered(image: cg, scale: scale, sourceSize: sourceSize) }
         guard let cg = RAWDecoder.context.createCGImage(img, from: img.extent.integralInward, format: .RGBA8,
                                                         colorSpace: displayP3) else { return nil }
-        return Rendered(image: cg, scale: scale)
+        return Rendered(image: cg, scale: scale, sourceSize: sourceSize)
     }
 
     // MARK: Geometry — straighten, then crop
